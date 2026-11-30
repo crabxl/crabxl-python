@@ -4,7 +4,7 @@ description: Install the crabxl package for Python, then create, edit and stream
 ---
 
 CrabXL reads, writes and edits Excel XLSX files. The Rust core does the work,
-so CrabXL is fast and uses little memory. The API is fully typed.
+so CrabXL is fast and uses little memory. The API has type hints.
 
 ## Install
 

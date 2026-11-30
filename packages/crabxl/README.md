@@ -9,8 +9,8 @@
 
 CrabXL is a spreadsheet library for Excel workbooks. The
 [Rust core](https://github.com/crabxl/crabxl) parses and writes the files, so it
-is fast and uses little memory. The Python API is fully typed and checked with
-mypy, pyright and pyrefly in strict mode.
+is fast and uses little memory. The Python API has type hints, so your editor
+can complete every call.
 
 - `Workbook` creates a workbook, or opens one to change and save it.
   `Reader` and `Writer` stream rows of files of any size in bounded memory.

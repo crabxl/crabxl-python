@@ -21,7 +21,7 @@ they are fast and use little memory:
 
 | Package | For | Python |
 |---|---|---|
-| [crabxl](packages/crabxl) | New code: a fully typed API with lossless saves and streaming. | 3.13+ |
+| [crabxl](packages/crabxl) | New code: a typed API with lossless saves and streaming. | 3.13+ |
 | [crabxl-openpyxl](packages/crabxl-openpyxl) | openpyxl code: the openpyxl 3.1.5 API, a drop-in replacement. | 3.9+ |
 
 Both use the native module of a third package,
