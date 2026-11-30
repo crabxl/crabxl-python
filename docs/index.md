@@ -1,6 +1,6 @@
 ---
 title: CrabXL for Python
-description: Install the crabxl package, then create, edit and stream XLSX workbooks.
+description: Install the crabxl package for Python, then create, edit and stream Excel XLSX workbooks with a typed API.
 ---
 
 CrabXL reads, writes and edits Excel XLSX files. The Rust core does the work,

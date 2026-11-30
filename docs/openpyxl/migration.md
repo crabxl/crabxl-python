@@ -1,6 +1,6 @@
 ---
 title: Migration from openpyxl
-description: Replace openpyxl with CrabXL and learn the differences.
+description: Move Python code from openpyxl to crabxl-openpyxl: the import to change and the differences.
 ---
 
 ## Change the import

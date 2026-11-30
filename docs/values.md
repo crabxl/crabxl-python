@@ -1,6 +1,6 @@
 ---
 title: Values
-description: The Python types of cell values and formulas.
+description: The Python types that CrabXL uses for cell values and formulas in XLSX workbooks.
 ---
 
 ## Types

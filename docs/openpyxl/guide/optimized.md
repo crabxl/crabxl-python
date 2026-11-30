@@ -1,6 +1,6 @@
 ---
 title: Optimized modes
-description: Read and write large files in read-only and write-only mode.
+description: Read and write large XLSX files in Python with the read-only and write-only modes.
 ---
 
 ## Read-only mode

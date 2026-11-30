@@ -1,6 +1,6 @@
 ---
 title: Errors
-description: The exceptions CrabXL raises and what they mean.
+description: The exceptions that the crabxl Python package raises and what each one means.
 ---
 
 Every CrabXL error derives from `CrabXLError` and from the built-in exception

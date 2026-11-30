@@ -1,6 +1,6 @@
 ---
 title: pandas and NumPy
-description: Convert between worksheets and pandas data frames.
+description: Convert between Excel worksheets and pandas data frames or NumPy arrays with CrabXL.
 ---
 
 CrabXL can work with the popular libraries [pandas](https://pandas.pydata.org)

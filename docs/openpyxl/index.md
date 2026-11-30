@@ -1,6 +1,6 @@
 ---
 title: openpyxl interface
-description: Install crabxl-openpyxl and use it in place of openpyxl.
+description: Install crabxl-openpyxl and use it as a drop-in replacement for openpyxl.
 ---
 
 The crabxl-openpyxl package gives you the openpyxl 3.1.5 API. The Rust core

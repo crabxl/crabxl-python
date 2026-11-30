@@ -1,6 +1,6 @@
 ---
 title: Compatibility
-description: Results of the openpyxl 3.1.5 test suite run against CrabXL.
+description: Results of the openpyxl 3.1.5 test suite run against CrabXL, for each openpyxl package.
 ---
 
 CrabXL runs the test suite of openpyxl 3.1.5 without changes. Each

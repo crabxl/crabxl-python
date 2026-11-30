@@ -1,6 +1,6 @@
 ---
 title: Styles
-description: Fonts, fills, borders, alignment, protection and number formats.
+description: Set fonts, fills, borders, alignment, protection and number formats in XLSX files with Python.
 ---
 
 A `Style` is the complete appearance of a cell. Every style type is an

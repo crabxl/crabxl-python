@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: Create, read and edit a workbook with CrabXL for Python.
+description: Create, read and edit an Excel XLSX workbook in Python with the openpyxl interface of CrabXL.
 ---
 
 ## Create a workbook

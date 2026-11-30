@@ -1,6 +1,6 @@
 ---
 title: Streaming
-description: Read and write files of any size with bounded memory.
+description: Read and write XLSX files of any size in Python with bounded memory, one row at a time.
 ---
 
 ## Read

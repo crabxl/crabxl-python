@@ -1,6 +1,6 @@
 ---
 title: Formulas
-description: Write formulas and read their cached results.
+description: Write Excel formulas in Python and read their cached results with the openpyxl interface.
 ---
 
 ## Using formulae
