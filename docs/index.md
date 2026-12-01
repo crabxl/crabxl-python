@@ -21,6 +21,14 @@ uv add crabxl
 CrabXL needs CPython 3.13 or newer. Wheels of its native module are available
 for Linux, Windows and macOS.
 
+## Speed and memory
+
+On a real file of 1,000,001 rows (210 MiB), the openpyxl
+read-only mode peaks at 165 MiB
+and takes 13.9 s; fastexcel needs 2,659 MiB and 17.2 s, and WolfXL 802 MiB and
+22.1 s. See the [benchmarks](https://crabxl.com/benchmarks/) and the
+[comparison](https://crabxl.com/compare/).
+
 ## Choose an entry point
 
 | Class | Use it to | Memory |

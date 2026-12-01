@@ -23,6 +23,24 @@ pip install "crabxl[openpyxl]"
 Then `crabxl.openpyxl` is the same module as `crabxl_openpyxl`, and
 `import crabxl.openpyxl as openpyxl` also works.
 
+The API is the public API of openpyxl 3.1.5, and it stays the same in every
+release, also before version 1.0, because your code depends on it.
+
+## Speed and memory
+
+Peak memory and time:
+
+| 10,000 rows, same code | openpyxl | crabxl-openpyxl |
+|---|---:|---:|
+| Read | 73 MiB, 1.53 s | 34 MiB, 0.39 s |
+| Write | 68 MiB, 1.60 s | 34 MiB, 0.43 s |
+| Edit | 82 MiB, 2.58 s | 31 MiB, 0.66 s |
+
+On a real file of 1,000,001 rows (210 MiB), the read-only mode peaks at 165 MiB
+and takes 13.9 s; fastexcel needs 2,659 MiB and 17.2 s, and WolfXL 802 MiB and
+22.1 s. See the [benchmarks](https://crabxl.com/benchmarks/) and the
+[comparison](https://crabxl.com/compare/).
+
 ## Use
 
 Import `crabxl_openpyxl` in place of `openpyxl`. The calls are the same.
