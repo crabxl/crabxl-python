@@ -381,9 +381,9 @@ dependencies = [
 
 [[package]]
 name = "crabxl"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faa0f65b99618b2409a1f3125de7b88b879c7683240d667559ff2ffb10d6bc42"
+checksum = "0b2fbbc5c5a3dc1baa43aecee649060eed06c6ea165eb19eeb302efa7d738aa8"
 dependencies = [
  "chrono",
  "crabxl-calc",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "crabxl-bindings"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "crabxl",
@@ -406,9 +406,9 @@ dependencies = [
 
 [[package]]
 name = "crabxl-calc"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4b0bf9e15e835754ea87281a634b9e81ab58c1869175a992fe9302bbd6b6b25"
+checksum = "c681c36d6aa61df7151070b2ea0e8614951c340b85e6dd9473eb4be2d9f04420"
 dependencies = [
  "crabxl-core",
  "formualizer-common",
@@ -419,18 +419,18 @@ dependencies = [
 
 [[package]]
 name = "crabxl-core"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33b0d79200b7fb42b8b942098db3f5c5534888cf57eb5e51a53edf60838ce1f6"
+checksum = "ef9243a7e2d3f974a9a098ca8d3dd783ad072af5213b612e37f0ab8478a4edc8"
 dependencies = [
  "chrono",
 ]
 
 [[package]]
 name = "crabxl-xlsx"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c00049b08d5f77100f5e86c518f8d104c565f10f102c7682ce0e4cb623a90d6"
+checksum = "0a50776b9c025bab9311d4ad4beb94c49766af9d211ef273a2a34ee0f6db37a0"
 dependencies = [
  "core_affinity",
  "crabxl-calc",
@@ -438,12 +438,14 @@ dependencies = [
  "crc32fast",
  "fast-float2",
  "flate2",
+ "itoa",
  "memchr",
  "percent-encoding",
  "quick-xml",
  "sysinfo",
  "tempfile",
  "zip",
+ "zmij",
 ]
 
 [[package]]

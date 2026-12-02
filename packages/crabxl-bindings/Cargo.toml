@@ -1,6 +1,6 @@
 [package]
 name = "crabxl-bindings"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -18,10 +18,10 @@ deflate-zlib-rs = ["crabxl/deflate-zlib-rs", "crabxl-xlsx/deflate-zlib-rs"]
 deflate-zlib = ["crabxl/deflate-zlib", "crabxl-xlsx/deflate-zlib"]
 
 [dependencies]
-crabxl = { version = "=0.4.1", default-features = false, features = ["calc"] }
-crabxl-core = { version = "=0.4.1" }
-crabxl-xlsx = { version = "=0.4.1", default-features = false, features = ["calc"] }
-crabxl-calc = { version = "=0.4.1" }
+crabxl = { version = "=0.4.2", default-features = false, features = ["calc"] }
+crabxl-core = { version = "=0.4.2" }
+crabxl-xlsx = { version = "=0.4.2", default-features = false, features = ["calc"] }
+crabxl-calc = { version = "=0.4.2" }
 chrono = { version = "0.4", default-features = false }
 pyo3 = { version = "0.30.1", features = ["extension-module"] }
 tempfile = "3.27"
