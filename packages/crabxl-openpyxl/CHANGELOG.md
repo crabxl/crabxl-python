@@ -1,11 +1,19 @@
 # Changelog
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Before version 1.0, a minor version can change the API.
+The API is the public API of openpyxl 3.1.5, and no release changes it.
 
 The native module is the package
 [crabxl-bindings](../crabxl-bindings/CHANGELOG.md), whose changelog names the
 Rust core version.
+
+## [Unreleased]
+
+### Changed
+
+- The package is marked as stable on PyPI (Development Status 5,
+  Production/Stable), because its API is the public API of openpyxl 3.1.5
+  and stays the same in every release.
 
 ## [0.6.0]
 
