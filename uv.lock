@@ -63,7 +63,7 @@ source = { editable = "packages/crabxl-bindings" }
 
 [[package]]
 name = "crabxl-openpyxl"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "packages/crabxl-openpyxl" }
 dependencies = [
     { name = "crabxl-bindings" },

@@ -7,13 +7,18 @@ The native module is the package
 [crabxl-bindings](../crabxl-bindings/CHANGELOG.md), whose changelog names the
 Rust core version.
 
-## [Unreleased]
+## [0.6.1]
 
 ### Changed
 
 - The package is marked as stable on PyPI (Development Status 5,
   Production/Stable), because its API is the public API of openpyxl 3.1.5
   and stays the same in every release.
+
+### Fixed
+
+- Open workbooks whose content type is declared by extension in
+  `[Content_Types].xml` ([#5](https://github.com/crabxl/crabxl-python/issues/5)).
 
 ## [0.6.0]
 
@@ -27,4 +32,5 @@ Rust core version.
   `crabxl.openpyxl` is the same module.
 - The wheel includes the openpyxl license for the code adapted from openpyxl.
 
+[0.6.1]: https://github.com/crabxl/crabxl-python/releases/tag/crabxl-openpyxl-0.6.1
 [0.6.0]: https://github.com/crabxl/crabxl-python/releases/tag/crabxl-openpyxl-0.6.0

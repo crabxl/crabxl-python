@@ -2,7 +2,7 @@
 
 import zipfile
 from datetime import datetime
-from xml.etree.ElementTree import fromstring
+from xml.etree.ElementTree import fromstring, tostring
 
 import crabxl_openpyxl as crabxl
 import openpyxl
@@ -59,6 +59,36 @@ def test_read_only_epoch_change_applies_to_later_reads(tmp_path):
         values.append(next(book.active.values)[0])
         book.close()
     assert values[0] == values[1] != datetime(2024, 1, 2, 6)
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_workbook_type_from_xml_default(tmp_path, read_only):
+    source, output = tmp_path / "source.xlsx", tmp_path / "default.xlsx"
+    book = openpyxl.Workbook()
+    book.epoch = MAC
+    book.active["C2"] = datetime(2027, 2, 1)
+    book.save(source)
+
+    manifest = "[Content_Types].xml"
+    ns = "{http://schemas.openxmlformats.org/package/2006/content-types}"
+    with zipfile.ZipFile(source) as original, zipfile.ZipFile(output, "w") as updated:
+        types = fromstring(original.read(manifest))
+        workbook_type = types.find(f'{ns}Override[@PartName="/xl/workbook.xml"]')
+        xml_default = types.find(f'{ns}Default[@Extension="xml"]')
+        xml_default.set("ContentType", workbook_type.attrib["ContentType"])
+        types.remove(workbook_type)
+        for name in original.namelist():
+            updated.writestr(
+                name, tostring(types) if name == manifest else original.read(name)
+            )
+
+    for module in (openpyxl, crabxl):
+        result = module.load_workbook(output, read_only=read_only)
+        try:
+            assert result.epoch == MAC
+            assert result.active["C2"].value == datetime(2027, 2, 1)
+        finally:
+            result.close()
 
 
 # openpyxl never closes the stream of a removed write-only sheet.

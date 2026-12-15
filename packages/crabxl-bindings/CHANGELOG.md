@@ -8,6 +8,15 @@ crabxl-bindings is the native module of
 Each release names the Rust core version it uses. The core has its own
 [changelog](https://github.com/crabxl/crabxl/blob/main/CHANGELOG.md).
 
+## [0.6.2]
+
+It uses the Rust core 0.4.3.
+
+### Fixed
+
+- Open workbooks whose content type is declared by extension in
+  `[Content_Types].xml`.
+
 ## [0.6.1]
 
 It uses the Rust core 0.4.2.
@@ -31,5 +40,6 @@ It uses the Rust core 0.4.1.
 - The first release as a package of its own: the native module of crabxl
   0.6.0, for CPython 3.9 to 3.15. Its version numbers continue from crabxl.
 
+[0.6.2]: https://github.com/crabxl/crabxl-python/releases/tag/crabxl-bindings-0.6.2
 [0.6.1]: https://github.com/crabxl/crabxl-python/releases/tag/crabxl-bindings-0.6.1
 [0.6.0]: https://github.com/crabxl/crabxl-python/releases/tag/crabxl-bindings-0.6.0
