@@ -1,6 +1,6 @@
 """Source-backed workbook loading and mode selection."""
 
-from os import PathLike
+from os.path import splitext
 from pathlib import Path
 
 from crabxl_bindings._native import (
@@ -10,8 +10,36 @@ from crabxl_bindings._native import (
 )
 
 from ..resources import ResourceOptions, _limits
+from ..utils.exceptions import InvalidFileException
 from ..worksheet.worksheet import Worksheet
 from .workbook import Workbook
+
+_SUPPORTED_FORMATS = (".xlsx", ".xlsm", ".xltx", ".xltm")
+
+
+def _validate_suffix(filename):
+    suffix = splitext(filename)[-1].lower()
+    if suffix in _SUPPORTED_FORMATS:
+        return
+    if suffix == ".xls":
+        message = (
+            "openpyxl does not support the old .xls file format, "
+            "please use xlrd to read this file, or convert it to "
+            "the more recent .xlsx file format."
+        )
+    elif suffix == ".xlsb":
+        message = (
+            "openpyxl does not support binary format .xlsb, "
+            "please convert this file to .xlsx format if you want "
+            "to open it with openpyxl"
+        )
+    else:
+        message = (
+            f"openpyxl does not support {suffix} file format, "
+            "please check you can open it with Excel first. "
+            f"Supported formats are: {','.join(_SUPPORTED_FORMATS)}"
+        )
+    raise InvalidFileException(message)
 
 
 def load_workbook(
@@ -31,6 +59,9 @@ def load_workbook(
     ``limits`` is "default", "strict", "unlimited" or a ResourceLimits. Without
     it, the CRABXL_LIMITS environment variable picks the preset.
     """
+    is_file_like = hasattr(filename, "read")
+    if not is_file_like:
+        _validate_suffix(filename)
     if resource_options is not None and not isinstance(
         resource_options, ResourceOptions
     ):
@@ -47,7 +78,7 @@ def load_workbook(
     maximum = resolve_model_budget(max_memory_bytes, native_resources)
     workbook = Workbook(max_memory_bytes=maximum)
     try:
-        if isinstance(filename, (str, PathLike)):
+        if not is_file_like:
             path = Path(filename)
         else:
             if not callable(getattr(filename, "read", None)):

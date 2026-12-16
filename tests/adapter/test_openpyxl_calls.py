@@ -2,6 +2,7 @@
 
 import zipfile
 from datetime import datetime
+from io import BytesIO
 from xml.etree.ElementTree import fromstring, tostring
 
 import crabxl_openpyxl as crabxl
@@ -14,6 +15,51 @@ from crabxl_openpyxl.worksheet.dimensions import ColumnDimension, RowDimension
 from crabxl_openpyxl.worksheet.hyperlink import Hyperlink, HyperlinkList
 
 MAC = datetime(1904, 1, 1)
+
+
+@pytest.mark.parametrize("suffix", [".csv", ".XLS", ".xlsb", ""])
+def test_load_workbook_rejects_unsupported_path_suffix(tmp_path, suffix):
+    from crabxl_openpyxl.utils.exceptions import InvalidFileException
+
+    path = tmp_path / ("workbook" + suffix)
+    openpyxl.Workbook().save(path)
+    with pytest.raises(openpyxl.utils.exceptions.InvalidFileException) as expected:
+        openpyxl.load_workbook(path)
+    with pytest.raises(InvalidFileException) as actual:
+        crabxl.load_workbook(path)
+    assert str(actual.value) == str(expected.value)
+    with path.open("rb") as stream:
+        book = crabxl.load_workbook(stream)
+        book.close()
+
+
+@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("stream_input", [True, False])
+@pytest.mark.parametrize("corruption", ["not_zip", "local_header", "crc"])
+def test_load_workbook_rejects_corrupt_zip(
+    tmp_path, read_only, stream_input, corruption
+):
+    path = tmp_path / "broken.XLSX"
+    data = b"Not a ZIP archive."
+    if corruption != "not_zip":
+        source = BytesIO()
+        openpyxl.Workbook().save(source)
+        data = bytearray(source.getvalue())
+        member = b"[Content_Types].xml"
+        with zipfile.ZipFile(source) as archive:
+            offset = archive.getinfo(member.decode()).header_offset
+            if corruption == "local_header":
+                data[offset : offset + 4] = b"BAD!"
+            else:
+                header = data.index(member, archive.start_dir) - 46
+                data[header + 16 : header + 20] = data[offset + 14 : offset + 18] = (
+                    b"\0" * 4
+                )
+    path.write_bytes(data)
+    for load in (openpyxl.load_workbook, crabxl.load_workbook):
+        with path.open("rb") as stream:
+            with pytest.raises(zipfile.BadZipFile):
+                load(stream if stream_input else path, read_only=read_only)
 
 
 def dated(path):

@@ -1,4 +1,7 @@
 //! Source-backed workbook loading and reader lifecycle.
+use pyo3::types::PyType;
+use zip::result::ZipError;
+
 use crate::*;
 
 #[pyclass]
@@ -208,7 +211,7 @@ impl NativeReader {
             let options = worker_config
                 .string_options(max_bytes, limits)
                 .map_err(failure)?;
-            let mut reader = WorkbookReader::with_limits(input, limits).map_err(failure)?;
+            let mut reader = WorkbookReader::with_limits(input, limits).map_err(load_failure)?;
             reader.set_shared_string_options(options);
             Ok::<_, PyErr>((Some(reader), None))
         })?;
@@ -589,5 +592,31 @@ fn open_loaded(
             bind_hyperlink_values: true,
         },
     )
-    .map_err(failure)
+    .map_err(load_failure)
+}
+
+fn load_failure(error: Error) -> PyErr {
+    let mut sources =
+        std::iter::successors(std::error::Error::source(&error), |cause| cause.source());
+    if sources.any(|cause| {
+        matches!(
+            cause.downcast_ref::<ZipError>(),
+            Some(ZipError::InvalidArchive(_))
+        ) || cause
+            .downcast_ref::<std::io::Error>()
+            .or_else(|| cause.downcast_ref::<Arc<std::io::Error>>().map(Arc::as_ref))
+            .is_some_and(|io| {
+                io.kind() == std::io::ErrorKind::InvalidData && io.to_string() == "Invalid checksum"
+            })
+    }) {
+        return Python::attach(|py| {
+            let kind = py
+                .import("zipfile")?
+                .getattr("BadZipFile")?
+                .cast_into::<PyType>()?;
+            Ok::<_, PyErr>(PyErr::from_type(kind, (error.to_string(),)))
+        })
+        .unwrap_or_else(|error| error);
+    }
+    failure(error)
 }

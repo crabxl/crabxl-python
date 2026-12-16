@@ -180,7 +180,7 @@ def main():
             except BadZipFile:
                 try:
                     actual = crabxl.load_workbook(path)
-                except ValueError, BadZipFile:
+                except BadZipFile:
                     rejected += 1
                     continue
                 close(actual)

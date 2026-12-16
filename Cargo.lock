@@ -326,6 +326,7 @@ dependencies = [
  "crabxl-xlsx",
  "pyo3",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
