@@ -420,7 +420,11 @@ def test_reader_streams_rows() -> None:
         assert rows == [("North", 10), ("South", 20)]
         assert rows[0].number == 2
         everything = list(reader.worksheets[0].iter_rows())
+        assert everything[0].formulas == (None, None)
         assert everything[-1].formulas[1] == xl.Formula("SUM(B2:B4)")
+        assert everything[-1].formulas == (None, xl.Formula("SUM(B2:B4)"))
+        projected = list(reader.worksheets[0].iter_rows(columns="A:A", skip=4))
+        assert projected[0].formulas == (None,)
         batches = list(reader.worksheets[0].iter_batches(2))
         assert [len(batch) for batch in batches] == [2, 2, 1]
         with pytest.raises(xl.NotFoundError):

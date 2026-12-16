@@ -132,14 +132,18 @@ fn stream(
         let mut row = crabxl::read::Row::new();
         let mut pending: Batch = Vec::with_capacity(batch);
         while !cancel.load(Ordering::Relaxed) && stream.read_into(&mut row)? {
-            let formulas = (0..row.values().len())
-                .map(|index| row.formula(index).map(|f| f.text().to_owned()))
-                .collect::<Vec<_>>();
-            let formulas = if formulas.iter().any(Option::is_some) {
-                formulas
-            } else {
-                Vec::new()
-            };
+            let width = row.values().len();
+            let formulas =
+                if let Some(first) = (0..width).find(|&index| row.formula(index).is_some()) {
+                    let mut formulas = Vec::with_capacity(width);
+                    formulas.resize_with(first, || None);
+                    formulas.extend(
+                        (first..width).map(|index| row.formula(index).map(|f| f.text().to_owned())),
+                    );
+                    formulas
+                } else {
+                    Vec::new()
+                };
             pending.push((row.index(), row.values().to_vec(), formulas));
             if pending.len() == batch {
                 let full = std::mem::replace(&mut pending, Vec::with_capacity(batch));
