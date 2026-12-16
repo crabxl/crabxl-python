@@ -158,6 +158,17 @@ pub(super) fn validation_from_python(
     })()?;
     Ok((|| {
         let mut rule = rule?.with_allow_blank(allow_blank);
+        for (title, message) in prompt.iter().chain(&error_message) {
+            if title.chars().chain(message.chars()).any(|c| {
+                (c < ' ' && !matches!(c, '\t' | '\n' | '\r'))
+                    || matches!(c, '\u{fffe}' | '\u{ffff}')
+            }) {
+                return Err(crabxl::Error::new(
+                    crabxl::ErrorKind::InvalidData,
+                    "Validation title or message contains a character forbidden by XML 1.0",
+                ));
+            }
+        }
         if let Some((title, message)) = &prompt {
             rule = rule.with_prompt(title, message);
         }

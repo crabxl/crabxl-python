@@ -606,6 +606,29 @@ def test_writer_round_trips_worksheet_rules() -> None:
         assert list(read_sheet.conditional_formats) == [cell_format, formula_format]
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        dataclasses.replace(
+            xl.DataValidation.list(["yes"], ranges="A1"),
+            prompt=("Bad\x0btitle", "Use yes"),
+        ),
+        dataclasses.replace(
+            xl.DataValidation.list(["yes"], ranges="A1"),
+            error=("Invalid", "Bad\ufffftext"),
+        ),
+    ],
+)
+def test_validation_rejects_invalid_xml_messages(rule: xl.DataValidation) -> None:
+    with xl.Writer.create(io.BytesIO()) as writer:
+        sheet = writer.worksheets.add("Rules")
+        with pytest.raises(xl.InvalidInputError, match="XML 1.0"):
+            sheet.validations.add(rule)
+    sheet = xl.Workbook().worksheets.add("Rules")
+    with pytest.raises(xl.InvalidInputError, match="XML 1.0"):
+        sheet.validations.add(rule)
+
+
 def test_saves_are_byte_stable() -> None:
     book = sample()
     assert book.to_bytes() == book.to_bytes()
