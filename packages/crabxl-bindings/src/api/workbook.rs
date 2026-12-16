@@ -89,6 +89,125 @@ fn comparison(name: &str) -> PyResult<Comparison> {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn validation_from_python(
+    kind: &str,
+    ranges: &[String],
+    first: &Bound<'_, PyAny>,
+    second: Option<&Bound<'_, PyAny>>,
+    comparison: Option<&str>,
+    allow_blank: bool,
+    prompt: Option<(String, String)>,
+    error_message: Option<(String, String)>,
+) -> PyResult<crabxl::Result<DataValidation>> {
+    let comparison = comparison.map(self::comparison).transpose()?;
+    let rule = (|| -> PyResult<crabxl::Result<DataValidation>> {
+        let need = |c: Option<Comparison>| {
+            c.ok_or_else(|| pyo3::exceptions::PyValueError::new_err("This rule needs a comparison"))
+        };
+        Ok(match kind {
+            "list" => DataValidation::list(first.extract::<Vec<String>>()?),
+            "list_from" => Ok(DataValidation::list_from(&first.extract::<String>()?)),
+            "custom" => Ok(DataValidation::custom(&first.extract::<String>()?)),
+            "whole" => DataValidation::whole_number(
+                need(comparison)?,
+                first.extract()?,
+                second.map(|v| v.extract()).transpose()?,
+            ),
+            "decimal" => DataValidation::decimal(
+                need(comparison)?,
+                first.extract()?,
+                second.map(|v| v.extract()).transpose()?,
+            ),
+            "text_length" => DataValidation::text_length(
+                need(comparison)?,
+                first.extract()?,
+                second.map(|v| v.extract()).transpose()?,
+            ),
+            "date" => {
+                let date = |value: &Bound<'_, PyAny>| -> PyResult<crabxl::Result<Temporal>> {
+                    let (year, month, day): (i32, u32, u32) = value.extract()?;
+                    Ok(Temporal::date(year, month, day))
+                };
+                match (date(first)?, second.map(date).transpose()?.transpose()) {
+                    (Ok(first), Ok(second)) => {
+                        DataValidation::date(need(comparison)?, first, second)
+                    }
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                }
+            }
+            "time" => {
+                let time = |value: &Bound<'_, PyAny>| -> PyResult<crabxl::Result<Temporal>> {
+                    let (hour, minute, second): (u32, u32, u32) = value.extract()?;
+                    Ok(Temporal::time(hour, minute, second, 0))
+                };
+                match (time(first)?, second.map(time).transpose()?.transpose()) {
+                    (Ok(first), Ok(second)) => {
+                        DataValidation::time(need(comparison)?, first, second)
+                    }
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                }
+            }
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Unknown validation kind {other:?}"
+                )));
+            }
+        })
+    })()?;
+    Ok((|| {
+        let mut rule = rule?.with_allow_blank(allow_blank);
+        if let Some((title, message)) = &prompt {
+            rule = rule.with_prompt(title, message);
+        }
+        if let Some((title, message)) = &error_message {
+            rule = rule.with_error(title, message);
+        }
+        for range in ranges {
+            rule = rule.with_range(range.as_str())?;
+        }
+        Ok(rule)
+    })())
+}
+
+pub(super) fn conditional_format_from_python(
+    ranges: &[String],
+    kind: &str,
+    style: &Bound<'_, PyAny>,
+    formula: String,
+    second: Option<String>,
+    comparison: Option<&str>,
+    stop_if_true: bool,
+) -> PyResult<crabxl::Result<ConditionalFormat>> {
+    let style = partial_style_from_python(style)?;
+    let comparison = comparison.map(self::comparison).transpose()?;
+    let (first, rest) = ranges.split_first().ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err("A conditional format needs a range")
+    })?;
+    Ok((|| {
+        let mut format = match (kind, comparison) {
+            ("cell", Some(comparison)) => ConditionalFormat::cell(
+                first.as_str(),
+                comparison,
+                formula,
+                second.as_deref(),
+                style,
+            )?,
+            ("formula", _) => ConditionalFormat::formula(first.as_str(), &formula, style)?,
+            _ => {
+                return Err(crabxl::Error::new(
+                    crabxl::ErrorKind::InvalidData,
+                    format!("A {kind:?} conditional format cannot be added"),
+                ));
+            }
+        };
+        for range in rest {
+            format = format.with_range(range.as_str())?;
+        }
+        Ok(format.with_stop_if_true(stop_if_true))
+    })())
+}
+
 fn visibility_name(visibility: Visibility) -> &'static str {
     match visibility {
         Visibility::Hidden => "hidden",
@@ -593,77 +712,17 @@ impl ApiWorkbook {
         prompt: Option<(String, String)>,
         error_message: Option<(String, String)>,
     ) -> PyResult<()> {
-        let comparison = comparison.map(self::comparison).transpose()?;
-        let build = || -> PyResult<crabxl::Result<DataValidation>> {
-            let need = |c: Option<Comparison>| {
-                c.ok_or_else(|| {
-                    pyo3::exceptions::PyValueError::new_err("This rule needs a comparison")
-                })
-            };
-            Ok(match kind {
-                "list" => DataValidation::list(first.extract::<Vec<String>>()?),
-                "list_from" => Ok(DataValidation::list_from(&first.extract::<String>()?)),
-                "custom" => Ok(DataValidation::custom(&first.extract::<String>()?)),
-                "whole" => DataValidation::whole_number(
-                    need(comparison)?,
-                    first.extract()?,
-                    second.map(|v| v.extract()).transpose()?,
-                ),
-                "decimal" => DataValidation::decimal(
-                    need(comparison)?,
-                    first.extract()?,
-                    second.map(|v| v.extract()).transpose()?,
-                ),
-                "text_length" => DataValidation::text_length(
-                    need(comparison)?,
-                    first.extract()?,
-                    second.map(|v| v.extract()).transpose()?,
-                ),
-                "date" => {
-                    let date = |value: &Bound<'_, PyAny>| -> PyResult<crabxl::Result<Temporal>> {
-                        let (year, month, day): (i32, u32, u32) = value.extract()?;
-                        Ok(Temporal::date(year, month, day))
-                    };
-                    match (date(first)?, second.map(date).transpose()?.transpose()) {
-                        (Ok(first), Ok(second)) => {
-                            DataValidation::date(need(comparison)?, first, second)
-                        }
-                        (Err(e), _) | (_, Err(e)) => Err(e),
-                    }
-                }
-                "time" => {
-                    let time = |value: &Bound<'_, PyAny>| -> PyResult<crabxl::Result<Temporal>> {
-                        let (hour, minute, second): (u32, u32, u32) = value.extract()?;
-                        Ok(Temporal::time(hour, minute, second, 0))
-                    };
-                    match (time(first)?, second.map(time).transpose()?.transpose()) {
-                        (Ok(first), Ok(second)) => {
-                            DataValidation::time(need(comparison)?, first, second)
-                        }
-                        (Err(e), _) | (_, Err(e)) => Err(e),
-                    }
-                }
-                other => {
-                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "Unknown validation kind {other:?}"
-                    )));
-                }
-            })
-        };
-        let rule = build()?;
-        self.sheet(py, sheet, move |s| {
-            let mut rule = rule?.with_allow_blank(allow_blank);
-            if let Some((title, message)) = &prompt {
-                rule = rule.with_prompt(title, message);
-            }
-            if let Some((title, message)) = &error_message {
-                rule = rule.with_error(title, message);
-            }
-            for range in &ranges {
-                rule = rule.with_range(range.as_str())?;
-            }
-            s.add_data_validation(rule)
-        })
+        let rule = validation_from_python(
+            kind,
+            &ranges,
+            first,
+            second,
+            comparison,
+            allow_blank,
+            prompt,
+            error_message,
+        )?;
+        self.sheet(py, sheet, |s| s.add_data_validation(rule?))
     }
     fn remove_validations(&self, py: Python<'_>, sheet: &str, range: &str) -> PyResult<usize> {
         self.sheet(py, sheet, |s| s.remove_data_validations(range))
@@ -712,33 +771,16 @@ impl ApiWorkbook {
         comparison: Option<&str>,
         stop_if_true: bool,
     ) -> PyResult<()> {
-        let style = partial_style_from_python(style)?;
-        let comparison = comparison.map(self::comparison).transpose()?;
-        let (first, rest) = ranges.split_first().ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("A conditional format needs a range")
-        })?;
-        self.sheet(py, sheet, |s| {
-            let mut format = match (kind, comparison) {
-                ("cell", Some(comparison)) => ConditionalFormat::cell(
-                    first.as_str(),
-                    comparison,
-                    formula,
-                    second.as_deref(),
-                    style,
-                )?,
-                ("formula", _) => ConditionalFormat::formula(first.as_str(), &formula, style)?,
-                _ => {
-                    return Err(crabxl::Error::new(
-                        crabxl::ErrorKind::InvalidData,
-                        format!("A {kind:?} conditional format cannot be added"),
-                    ));
-                }
-            };
-            for range in rest {
-                format = format.with_range(range.as_str())?;
-            }
-            s.add_conditional_format(format.with_stop_if_true(stop_if_true))
-        })
+        let format = conditional_format_from_python(
+            &ranges,
+            kind,
+            style,
+            formula,
+            second,
+            comparison,
+            stop_if_true,
+        )?;
+        self.sheet(py, sheet, |s| s.add_conditional_format(format?))
     }
     fn note(&self, py: Python<'_>, sheet: &str, cell: &str) -> PyResult<Option<(String, String)>> {
         Ok(self

@@ -248,10 +248,27 @@ class ApiWriter:
     def freeze_panes(self, sheet: str, cell: str) -> None: ...
     def merge(self, sheet: str, range: str) -> None: ...
     def add_validation(
-        self, sheet: str, choices: list[str], ranges: list[str]
+        self,
+        sheet: str,
+        kind: str,
+        ranges: list[str],
+        first: object,
+        second: object = None,
+        comparison: str | None = None,
+        allow_blank: bool = True,
+        prompt: tuple[str, str] | None = None,
+        error_message: tuple[str, str] | None = None,
     ) -> None: ...
-    def add_formula_format(
-        self, sheet: str, ranges: list[str], formula: str, style: PartialStyle
+    def add_conditional_format(
+        self,
+        sheet: str,
+        ranges: list[str],
+        kind: str,
+        style: PartialStyle,
+        formula: str,
+        second: str | None = None,
+        comparison: str | None = None,
+        stop_if_true: bool = False,
     ) -> None: ...
     def finish(self) -> None: ...
     def finish_bytes(self) -> bytes: ...

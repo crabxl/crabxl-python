@@ -12,16 +12,16 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Iterable, Iterator
-from typing import TYPE_CHECKING, Self, cast, override
+from typing import TYPE_CHECKING, Self, override
 
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWriter
 
 from ._features import ConditionalFormat, DataValidation
 from ._values import CellInput
-from .errors import NotFoundError, UnsupportedError
+from .errors import NotFoundError
 from .styles import Style
-from .workbook import Target, _split
+from .workbook import Target, _add_conditional_format, _add_validation, _split
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -203,29 +203,16 @@ class WorksheetWriter:
 
     @property
     def validations(self) -> AddOnly[DataValidation]:
-        """The data validation rules. A streaming writer accepts list rules."""
-        return AddOnly(self._add_validation)
+        """The data validation rules."""
+        return AddOnly(
+            lambda rule: _add_validation(self._writer._native, self.name, rule)
+        )
 
     @property
     def conditional_formats(self) -> AddOnly[ConditionalFormat]:
-        """The conditional formats. A streaming writer accepts formula rules."""
-        return AddOnly(self._add_conditional_format)
-
-    def _add_validation(self, rule: DataValidation) -> None:
-        if rule.kind != "list":
-            raise UnsupportedError(
-                "A streaming writer accepts list validations; use Workbook for others"
-            )
-        choices = cast("tuple[str, ...]", rule.first)
-        self._writer._native.add_validation(self.name, list(choices), list(rule.ranges))
-
-    def _add_conditional_format(self, rule: ConditionalFormat) -> None:
-        if rule.kind != "formula" or rule.value is None or rule.style is None:
-            raise UnsupportedError(
-                "A streaming writer accepts formula rules; use Workbook for others"
-            )
-        self._writer._native.add_formula_format(
-            self.name, list(rule.ranges), rule.value, rule.style
+        """The conditional formats."""
+        return AddOnly(
+            lambda rule: _add_conditional_format(self._writer._native, self.name, rule)
         )
 
     @override

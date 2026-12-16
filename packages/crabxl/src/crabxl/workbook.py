@@ -35,6 +35,8 @@ from .styles import Color, Style
 if TYPE_CHECKING:
     from types import TracebackType
 
+    from crabxl_bindings._native import ApiWriter
+
 __all__ = [
     "Charts",
     "ColumnSpan",
@@ -119,6 +121,39 @@ def _parts(value: object) -> object:
     if isinstance(value, dt.time):
         return (value.hour, value.minute, value.second)
     return value
+
+
+def _add_validation(
+    native: ApiWorkbook | ApiWriter, sheet: str, rule: DataValidation
+) -> None:
+    native.add_validation(
+        sheet,
+        rule.kind,
+        list(rule.ranges),
+        _parts(rule.first),
+        _parts(rule.second),
+        rule.comparison,
+        rule.allow_blank,
+        rule.prompt,
+        rule.error,
+    )
+
+
+def _add_conditional_format(
+    native: ApiWorkbook | ApiWriter, sheet: str, rule: ConditionalFormat
+) -> None:
+    if rule.value is None or rule.style is None:
+        raise InvalidInputError("A conditional format needs a value and a style")
+    native.add_conditional_format(
+        sheet,
+        list(rule.ranges),
+        rule.kind,
+        rule.style,
+        rule.value,
+        rule.second,
+        rule.comparison,
+        rule.stop_if_true,
+    )
 
 
 def _number(text: str | None, kind: str) -> int | float | str | None:
@@ -1057,17 +1092,7 @@ class Validations:
 
     def add(self, rule: DataValidation) -> None:
         """Add a rule."""
-        self._sheet._native.add_validation(
-            self._sheet.name,
-            rule.kind,
-            list(rule.ranges),
-            _parts(rule.first),
-            _parts(rule.second),
-            rule.comparison,
-            rule.allow_blank,
-            rule.prompt,
-            rule.error,
-        )
+        _add_validation(self._sheet._native, self._sheet.name, rule)
 
     def remove(self, ref: str) -> int:
         """Remove every rule that applies to a cell of ``ref``. Returns the count."""
@@ -1108,18 +1133,7 @@ class ConditionalFormats:
 
     def add(self, rule: ConditionalFormat) -> None:
         """Add a rule with the lowest priority."""
-        if rule.value is None or rule.style is None:
-            raise InvalidInputError("A conditional format needs a value and a style")
-        self._sheet._native.add_conditional_format(
-            self._sheet.name,
-            list(rule.ranges),
-            rule.kind,
-            rule.style,
-            rule.value,
-            rule.second,
-            rule.comparison,
-            rule.stop_if_true,
-        )
+        _add_conditional_format(self._sheet._native, self._sheet.name, rule)
 
     def remove(self, ref: str) -> int:
         """Remove every rule that applies to a cell of ``ref``. Returns the count."""

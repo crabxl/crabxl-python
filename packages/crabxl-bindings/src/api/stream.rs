@@ -1,10 +1,7 @@
 //! `crabxl_bindings._native.ApiReader` and `ApiWriter`: streaming reads and writes.
 
-use super::convert::{
-    Modes, Phase, error, partial_style_from_python, raise, row_from_python, style_from_python,
-    to_python,
-};
-use super::workbook::open_options;
+use super::convert::{Modes, Phase, error, raise, row_from_python, style_from_python, to_python};
+use super::workbook::{conditional_format_from_python, open_options, validation_from_python};
 use crabxl::read::{Reader, RowOptions};
 use crabxl::write::{WriteOptions, Writer};
 use crabxl::{OpenOptions, Span, Value};
@@ -322,40 +319,60 @@ impl ApiWriter {
     fn merge(&self, py: Python<'_>, sheet: &str, range: &str) -> PyResult<()> {
         self.with(py, |writer| writer.worksheet(sheet)?.merge(range))
     }
+    #[pyo3(signature = (sheet, kind, ranges, first, second=None, comparison=None, allow_blank=true, prompt=None, error_message=None))]
+    #[allow(clippy::too_many_arguments)]
     fn add_validation(
         &self,
         py: Python<'_>,
         sheet: &str,
-        choices: Vec<String>,
+        kind: &str,
         ranges: Vec<String>,
+        first: &Bound<'_, PyAny>,
+        second: Option<&Bound<'_, PyAny>>,
+        comparison: Option<&str>,
+        allow_blank: bool,
+        prompt: Option<(String, String)>,
+        error_message: Option<(String, String)>,
     ) -> PyResult<()> {
+        let rule = validation_from_python(
+            kind,
+            &ranges,
+            first,
+            second,
+            comparison,
+            allow_blank,
+            prompt,
+            error_message,
+        )?;
         self.with(py, |writer| {
-            let mut rule = crabxl::features::DataValidation::list(choices)?;
-            for range in &ranges {
-                rule = rule.with_range(range.as_str())?;
-            }
-            writer.worksheet(sheet)?.add_data_validation(rule)
+            writer.worksheet(sheet)?.add_data_validation(rule?)
         })
     }
-    fn add_formula_format(
+    #[pyo3(signature = (sheet, ranges, kind, style, formula, second=None, comparison=None, stop_if_true=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn add_conditional_format(
         &self,
         py: Python<'_>,
         sheet: &str,
         ranges: Vec<String>,
-        formula: &str,
+        kind: &str,
         style: &Bound<'_, PyAny>,
+        formula: String,
+        second: Option<String>,
+        comparison: Option<&str>,
+        stop_if_true: bool,
     ) -> PyResult<()> {
-        let style = partial_style_from_python(style)?;
-        let (first, rest) = ranges.split_first().ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("A conditional format needs a range")
-        })?;
+        let format = conditional_format_from_python(
+            &ranges,
+            kind,
+            style,
+            formula,
+            second,
+            comparison,
+            stop_if_true,
+        )?;
         self.with(py, |writer| {
-            let mut format =
-                crabxl::features::ConditionalFormat::formula(first.as_str(), formula, style)?;
-            for range in rest {
-                format = format.with_range(range.as_str())?;
-            }
-            writer.worksheet(sheet)?.add_conditional_format(format)
+            writer.worksheet(sheet)?.add_conditional_format(format?)
         })
     }
     fn finish(&self, py: Python<'_>) -> PyResult<()> {

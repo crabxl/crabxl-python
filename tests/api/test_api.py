@@ -449,8 +449,6 @@ def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
         sheet.conditional_formats.add(flag)
         assert sheet.freeze_panes == "A2" and sheet.columns("B").width == 16
         assert sheet.columns("C").width is None
-        with pytest.raises(xl.UnsupportedError):
-            sheet.validations.add(xl.DataValidation.whole(">", 1, ranges="G2"))
         other = writer.worksheets.add("Other")
         assert writer.worksheets.names == ["Events", "Other"]
         other.append(["x"])
@@ -474,6 +472,41 @@ def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
             sheet = writer.worksheets.add("S")
             sheet.append([1])
             sheet.freeze_panes = "A2"
+
+
+def test_writer_round_trips_worksheet_rules() -> None:
+    validations = [
+        dataclasses.replace(
+            xl.DataValidation.whole("between", 1, 10, ranges=["A2:A9", "C2"]),
+            allow_blank=False,
+            prompt=("Prompt", "Choose a number"),
+            error=("Invalid", "Use a number from 1 to 10"),
+        ),
+        xl.DataValidation.list_from("Options", ranges="B2"),
+        xl.DataValidation.decimal(">", 0.5, ranges="D2"),
+        xl.DataValidation.text_length("<=", 20, ranges="E2"),
+        xl.DataValidation.date(">=", dt.date(2026, 1, 1), ranges="F2"),
+        xl.DataValidation.time("<", dt.time(12, 30), ranges="G2"),
+        xl.DataValidation.custom("ISNUMBER(H2)", ranges="H2"),
+    ]
+    style = xl.PartialStyle(font=xl.Font(bold=True))
+    cell_format = xl.ConditionalFormat.cell(
+        "between", 1, 10, ranges=["A2:A9", "C2"], style=style, stop_if_true=True
+    )
+    formula_format = xl.ConditionalFormat.formula(
+        "B2>1", ranges="B2", style=style, stop_if_true=True
+    )
+    target = io.BytesIO()
+    with xl.Writer.create(target) as writer:
+        sheet = writer.worksheets.add("Rules")
+        for rule in validations:
+            sheet.validations.add(rule)
+        sheet.conditional_formats.add(cell_format)
+        sheet.conditional_formats.add(formula_format)
+    with xl.Workbook.open(target.getvalue()) as book:
+        read_sheet = book.worksheets["Rules"]
+        assert list(read_sheet.validations) == validations
+        assert list(read_sheet.conditional_formats) == [cell_format, formula_format]
 
 
 def test_saves_are_byte_stable() -> None:

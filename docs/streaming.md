@@ -55,6 +55,7 @@ path target is replaced atomically. Several worksheets can be open at once:
 
 A streaming sheet has the same `merges`, `validations` and
 `conditional_formats` as a workbook sheet, but you can only add to them: the
-writer writes them when the sheet finishes. It accepts list validations and
-formula conditional formats. `freeze_panes` and `columns(...).width` read back
-the values you set.
+writer writes them when the sheet finishes. Pass any rule you can create
+with `DataValidation` or `ConditionalFormat`, including list validations
+from a range and conditional formats based on cell values.
+`freeze_panes` and `columns(...).width` read back the values you set.
