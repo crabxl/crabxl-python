@@ -162,7 +162,10 @@ class Dimension:
     @property
     def has_style(self):
         return (
-            bool(self._metadata().get("style_id"))
+            (
+                (style_id := self._metadata().get("style_id")) is not None
+                and any(self.parent.parent._style_owner().style_array(style_id))
+            )
             or bool(self._components)
             or self.number_format != "General"
         )
@@ -216,7 +219,7 @@ class Dimension:
                 return flag.value
             style_id = self._metadata().get("style_id")
             return bool(
-                style_id
+                style_id is not None
                 and self.parent.parent._style_owner().style_array(style_id)[
                     _STYLE_FLAGS[name]
                 ]
@@ -264,14 +267,33 @@ class Dimension:
         name = _ALIASES.get(name, name)
         if name in _STYLE_FLAGS:
             flag = _StyleFlag(name, value)
+            metadata = self._metadata()
+            base = metadata.get("style_id")
             if self._holder is None:
-                self._components[name] = flag
+                if base is None and not flag.value:
+                    self._components.pop(name, None)
+                else:
+                    self._components[name] = flag
             else:
+                owner = self.parent.parent._style_owner()
+                directives = {name: flag._native()}
+                if base is None:
+                    directives.update(
+                        (other, _StyleFlag(other, False)._native())
+                        for other in _STYLE_FLAGS
+                        if other != name
+                    )
+                else:
+                    directives["style_id"] = base
+                style = owner.prepare_cell_style(directives)
+                metadata["style_id"] = style if any(owner.style_array(style)) else None
+                if self._holder.rows:
+                    metadata["customFormat"] = metadata["style_id"] is not None
                 self._holder._call(
-                    "set_dimension_component",
+                    "set_dimension",
                     self._holder.rows,
                     self._holder._index(self._index),
-                    flag._native(),
+                    metadata,
                 )
             return
         if name in _COMPONENTS:

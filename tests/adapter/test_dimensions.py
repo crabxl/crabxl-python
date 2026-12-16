@@ -2,8 +2,75 @@
 
 import importlib
 from copy import copy
+from xml.etree.ElementTree import fromstring, tostring
+from zipfile import ZipFile
 
 import pytest
+
+
+@pytest.mark.parametrize("flag", ["quotePrefix", "pivotButton"])
+@pytest.mark.parametrize("kind", ["row", "column"])
+def test_dimension_flag_false_omits_style(tmp_path, flag, kind):
+    import crabxl_openpyxl as crabxl
+    import openpyxl
+
+    for engine in (openpyxl, crabxl):
+        book = engine.Workbook()
+        sheet = book.active
+        dim = sheet.row_dimensions[1] if kind == "row" else sheet.column_dimensions["A"]
+        setattr(dim, flag, False)
+        assert not dim.has_style
+        setattr(dim, flag, True)
+        setattr(dim, flag, False)
+        assert not dim.has_style
+        output = tmp_path / "out.xlsx"
+        book.save(output)
+        book.close()
+        with ZipFile(output) as archive:
+            root = fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        element = root.find(".//{*}row" if kind == "row" else ".//{*}col")
+        assert element is None or (
+            "s" not in element.attrib and "style" not in element.attrib
+        )
+
+
+def test_explicit_and_implicit_dimension_style_zero(tmp_path):
+    import crabxl_openpyxl as crabxl
+    import openpyxl
+
+    source = tmp_path / "in.xlsx"
+    book = openpyxl.Workbook()
+    book.active["A1"] = "first row"
+    book.active["A2"] = "second row"
+    book.save(source)
+    with ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    styles = "xl/styles.xml"
+    root = fromstring(parts[styles])
+    xf = root.find("{*}cellXfs")[0]
+    xf.set("pivotButton", "1")
+    xf.set("quotePrefix", "1")
+    parts[styles] = tostring(root)
+    worksheet = "xl/worksheets/sheet1.xml"
+    root = fromstring(parts[worksheet])
+    row = root.find(".//{*}row")
+    row.set("s", "0")
+    row.set("customFormat", "1")
+    parts[worksheet] = tostring(root)
+    with ZipFile(source, "w") as archive:
+        for name, contents in parts.items():
+            archive.writestr(name, contents)
+    for engine in (openpyxl, crabxl):
+        with_book = engine.load_workbook(source)
+        try:
+            explicit = with_book.active.row_dimensions[1]
+            assert explicit.quotePrefix and explicit.pivotButton and explicit.has_style
+            implicit = with_book.active.row_dimensions[2]
+            assert not implicit.quotePrefix and not implicit.pivotButton
+            implicit.quotePrefix = True
+            assert implicit.quotePrefix and not implicit.pivotButton
+        finally:
+            with_book.close()
 
 
 @pytest.mark.parametrize("mode", ["new", "loaded", "write_only"])
