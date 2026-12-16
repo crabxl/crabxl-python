@@ -1,9 +1,12 @@
 """A workbook tab containing charts and no worksheet cells."""
 
 from ..drawing.spreadsheet_drawing import AbsoluteAnchor
+from ..worksheet.drawing import Drawing
 from ..worksheet.header_footer import HeaderFooter
 from ..worksheet.page import PageMargins, PrintPageSetup
 from ..worksheet.worksheet import Worksheet
+from ..xml.constants import SHEET_MAIN_NS
+from ..xml.functions import Element, fromstring, localname, tostring
 from .custom import CustomChartsheetViews
 from .properties import ChartsheetProperties
 from .protection import ChartsheetProtection
@@ -22,6 +25,12 @@ _PROPERTIES = {
     "headerFooter": HeaderFooter,
     "webPublishItems": WebPublishItems,
 }
+_RELATIONS = {
+    "drawing": Drawing,
+    "drawingHF": DrawingHF,
+    "picture": SheetBackgroundPicture,
+}
+_XML_TYPES = {**_PROPERTIES, **_RELATIONS}
 
 
 def _merge_property(original, replacement, value):
@@ -75,8 +84,8 @@ def _chartsheet_property(name):
         if value is None:
             if name in ("sheetViews", "headerFooter"):
                 raise TypeError(f"{name} cannot be None")
-        elif not isinstance(value, _PROPERTIES[name]):
-            raise TypeError(f"Expected {_PROPERTIES[name].__name__}")
+        elif not isinstance(value, _XML_TYPES[name]):
+            raise TypeError(f"Expected {_XML_TYPES[name].__name__}")
         self._properties()["values"][name] = value
 
     return property(get, set)
@@ -90,9 +99,105 @@ class Chartsheet(Worksheet):
     tagname = "chartsheet"
     idx_base = 0
     namespace = None
+    __attrs__ = ()
+    __elements__ = (
+        "sheetPr",
+        "sheetViews",
+        "sheetProtection",
+        "customSheetViews",
+        "pageMargins",
+        "pageSetup",
+        "headerFooter",
+        "drawing",
+        "drawingHF",
+        "picture",
+        "webPublishItems",
+    )
     mime_type = (
         "application/vnd.openxmlformats-officedocument.spreadsheetml.chartsheet+xml"
     )
+
+    def __init__(
+        self,
+        sheetPr=None,
+        sheetViews=None,
+        sheetProtection=None,
+        customSheetViews=None,
+        pageMargins=None,
+        pageSetup=None,
+        headerFooter=None,
+        drawing=None,
+        drawingHF=None,
+        picture=None,
+        webPublishItems=None,
+        extLst=None,
+        parent=None,
+        title="",
+        sheet_state="visible",
+        *,
+        _existing=False,
+        _native=None,
+    ):
+        if _existing or _native is not None:
+            super().__init__(parent, title, _existing=_existing, _native=_native)
+            return
+        self.parent = parent
+        self._title = (title or "Chart") if parent else ""
+        if parent:
+            self._validate_title(self._title)
+        self._existing, self._native = False, None
+        self._charts = []
+        self._chartsheet_state = {
+            "values": dict.fromkeys(_XML_TYPES),
+            "sheet_state": "visible",
+        }
+        self.sheetPr = sheetPr
+        self.sheetViews = ChartsheetViewList() if sheetViews is None else sheetViews
+        self.sheetProtection = sheetProtection
+        self.customSheetViews = customSheetViews
+        self.pageMargins = pageMargins
+        self.pageSetup = pageSetup
+        self.headerFooter = HeaderFooter() if headerFooter is None else headerFooter
+        self.drawing = Drawing("rId1")
+        self.drawingHF = drawingHF
+        self.picture = picture
+        self.webPublishItems = webPublishItems
+        self.sheet_state = sheet_state
+
+    @classmethod
+    def from_tree(cls, node):
+        return cls(
+            **{
+                tag: _XML_TYPES[tag].from_tree(child)
+                for child in node
+                if (tag := localname(child)) in _XML_TYPES
+            }
+        )
+
+    def to_tree(self):
+        root = Element(self.tagname, xmlns=SHEET_MAIN_NS)
+        for tag in self.__elements__:
+            value = getattr(self, tag)
+            if value is not None and (tag != "headerFooter" or value):
+                root.append(value.to_tree(tag))
+        return root
+
+    @property
+    def sheet_state(self):
+        state = getattr(self, "_chartsheet_state", {})
+        if "sheet_state" in state:
+            return state["sheet_state"]
+        return super().sheet_state
+
+    @sheet_state.setter
+    def sheet_state(self, state):
+        if state not in ("visible", "hidden", "veryHidden"):
+            raise ValueError("Invalid sheet state")
+        state_cache = getattr(self, "_chartsheet_state", {})
+        if "sheet_state" in state_cache:
+            state_cache["sheet_state"] = state
+        else:
+            Worksheet.sheet_state.fset(self, state)
 
     @property
     def path(self):
@@ -107,6 +212,10 @@ class Chartsheet(Worksheet):
     pageSetup = _chartsheet_property("pageSetup")
     headerFooter = _chartsheet_property("headerFooter")
     HeaderFooter = headerFooter
+    drawing = _chartsheet_property("drawing")
+    drawingHF = _chartsheet_property("drawingHF")
+    picture = _chartsheet_property("picture")
+    extLst = None
     webPublishItems = _chartsheet_property("webPublishItems")
     page_margins = pageMargins
     page_setup = pageSetup
@@ -125,8 +234,6 @@ class Chartsheet(Worksheet):
             sheet_chartsheet_read,
         )
 
-        from ..xml.functions import fromstring, tostring
-
         self.parent._check_open()
         if self.parent.write_only:
             xml = b""
@@ -139,19 +246,22 @@ class Chartsheet(Worksheet):
             or b'<chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" zoomToFit="1"/></sheetViews></chartsheet>'
         )
         values = {}
-        for tag, cls in _PROPERTIES.items():
+        for tag, cls in _XML_TYPES.items():
             element = root.find("{*}" + tag)
             values[tag] = cls.from_tree(element) if element is not None else None
         if values["sheetViews"] is None:
             values["sheetViews"] = ChartsheetViewList()
         if values["headerFooter"] is None:
             values["headerFooter"] = HeaderFooter()
+        if values["drawing"] is None:
+            values["drawing"] = Drawing("rId1")
         self._chartsheet_state = state = {
             "root": root,
             "values": values,
             "serialized": {
                 tag: tostring(value.to_tree()) if value is not None else None
-                for tag, value in values.items()
+                for tag in _PROPERTIES
+                if (value := values[tag]) is not None
             },
         }
         state["previous"] = self._chartsheet_xml()
@@ -159,8 +269,6 @@ class Chartsheet(Worksheet):
 
     def _chartsheet_xml(self):
         from copy import deepcopy
-
-        from ..xml.functions import tostring
 
         state = getattr(self, "_chartsheet_state", None)
         if state is None:
@@ -173,10 +281,11 @@ class Chartsheet(Worksheet):
             ):
                 root.remove(child)
         position = 0
-        for tag, value in state["values"].items():
+        for tag in _PROPERTIES:
+            value = state["values"][tag]
             original = state["root"].find("{*}" + tag)
             serialized = tostring(value.to_tree()) if value is not None else None
-            if serialized == state["serialized"][tag]:
+            if serialized == state["serialized"].get(tag):
                 element = deepcopy(original) if original is not None else None
             elif value is not None and (tag != "headerFooter" or value):
                 element = _merge_property(original, value.to_tree(), value)
@@ -247,7 +356,11 @@ class Chartsheet(Worksheet):
         self.headerFooter.firstFooter = value
 
     def add_chart(self, chart):
-        super().add_chart(chart, AbsoluteAnchor())
+        if "sheet_state" in getattr(self, "_chartsheet_state", {}):
+            chart.anchor = AbsoluteAnchor()
+            self._charts.append(chart)
+        else:
+            super().add_chart(chart, AbsoluteAnchor())
 
     def cell(self, *args, **kwargs):
         raise TypeError("Chartsheets do not contain cells")

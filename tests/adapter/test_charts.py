@@ -28,6 +28,40 @@ CHARTS = (
 )
 
 
+def test_chartsheet_xml_and_constructor_match_openpyxl():
+    snapshots = []
+    for engine in (openpyxl, crabxl):
+        chartsheet = importlib.import_module(engine.__name__ + ".chartsheet")
+        properties = importlib.import_module(engine.__name__ + ".chartsheet.properties")
+        page = importlib.import_module(engine.__name__ + ".worksheet.page")
+        xml = importlib.import_module(engine.__name__ + ".xml.functions")
+        book = engine.Workbook()
+        standalone = chartsheet.Chartsheet(
+            parent=book,
+            sheetPr=properties.ChartsheetProperties(codeName="ChartCode"),
+            pageMargins=page.PageMargins(left=0.7),
+            sheet_state="hidden",
+        )
+        assert standalone.title == "Chart"
+        assert standalone.sheet_state == "hidden"
+        tree = xml.tostring(standalone.to_tree())
+        parsed = chartsheet.Chartsheet.from_tree(xml.fromstring(tree))
+        assert parsed.sheetPr.codeName == "ChartCode"
+        assert parsed.pageMargins.left == 0.7
+        attached = book.create_chartsheet()
+        chart = importlib.import_module(engine.__name__ + ".chart")
+        attached.add_chart(chart.BarChart())
+        snapshots.append(
+            (
+                canonicalize(tree),
+                canonicalize(xml.tostring(parsed.to_tree())),
+                canonicalize(xml.tostring(attached.to_tree())),
+            )
+        )
+        book.close()
+    assert snapshots[0] == snapshots[1]
+
+
 def test_chartsheet_edits_preserve_unmodelled_properties(tmp_path):
     from xml.etree.ElementTree import Element, SubElement, tostring
 

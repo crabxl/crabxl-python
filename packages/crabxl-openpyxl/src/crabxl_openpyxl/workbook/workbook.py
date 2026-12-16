@@ -501,11 +501,11 @@ class Workbook:
             native = self._editor.create_sheet(title, chartsheet)
             if position != len(self._sheets):
                 self._editor.move_sheet(title, position)
-            sheet = sheet_type(self, title, _existing=True, _native=native)
+            sheet = sheet_type(parent=self, title=title, _existing=True, _native=native)
             self._sheets.insert(position, sheet)
             return sheet
         native = self._book.create_sheet(title, chartsheet)
-        sheet = sheet_type(self, title, _native=native)
+        sheet = sheet_type(parent=self, title=title, _native=native)
         if position != len(self._sheets):
             self._book.move_sheet(native, position)
         self._sheets.insert(position, sheet)

@@ -133,7 +133,7 @@ def load_workbook(
             from ..optimized import ReadOnlyWorksheet
 
             workbook._sheets = [
-                Chartsheet(workbook, name, _existing=True)
+                Chartsheet(parent=workbook, title=name, _existing=True)
                 if name in chartsheets
                 else ReadOnlyWorksheet(workbook, name)
                 for name in workbook._reader.names()
@@ -141,7 +141,7 @@ def load_workbook(
         else:
             workbook._sheets = [
                 (Chartsheet if name in chartsheets else Worksheet)(
-                    workbook, name, _existing=True
+                    parent=workbook, title=name, _existing=True
                 )
                 for name in workbook._reader.names()
             ]
