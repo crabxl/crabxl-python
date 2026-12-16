@@ -24,6 +24,89 @@ def reopen(book: xl.Workbook, **options: object) -> xl.Workbook:
     return xl.Workbook.open(book.to_bytes(), **options)  # type: ignore[arg-type]
 
 
+def test_threaded_comments_and_persons_round_trip() -> None:
+    book = xl.Workbook()
+    sheet = book.worksheets.add("Review")
+    sheet["B2"].value = 100
+    alice = xl.Person(
+        id="{11111111-1111-1111-1111-111111111111}",
+        display_name="Alice & Co",
+        user_id="alice@example.com",
+        provider_id="None",
+        ext_list='<extLst><ext uri="urn:person"></ext></extLst>',
+    )
+    bob = xl.Person(id="{22222222-2222-2222-2222-222222222222}", display_name="Bob")
+    book.persons = [alice]
+    book.add_person(bob)
+    bob = dataclasses.replace(bob, display_name="Robert")
+    book.add_person(bob)
+    root = xl.ThreadedComment(
+        address="B2",
+        id="{33333333-3333-3333-3333-333333333333}",
+        person_id=alice.id,
+        text="Check the total",
+        timestamp="2026-01-02T03:04:05Z",
+        done=False,
+    )
+    reply = xl.ThreadedComment(
+        address="B2",
+        id="{44444444-4444-4444-4444-444444444444}",
+        person_id=bob.id,
+        text="@Alice — confirmed <100>",
+        parent_id=root.id,
+        mentions=(
+            xl.CommentMention(
+                mention_person_id=alice.id,
+                mention_id="{55555555-5555-5555-5555-555555555555}",
+                start_index=0,
+                length=6,
+            ),
+        ),
+        ext_list='<extLst><ext uri="urn:comment"></ext></extLst>',
+    )
+    sheet.threaded_comments = (root,)
+    sheet.add_threaded_comment(reply)
+    root = dataclasses.replace(root, done=True)
+    sheet.add_threaded_comment(root)
+    assert len(sheet.threaded_comments) == 2
+    assert root in sheet.threaded_comments
+    sheet.threaded_comments = [root, reply]
+
+    book = reopen(book)
+    sheet = book.worksheets["Review"]
+    assert book.persons == (alice, bob)
+    assert sheet.threaded_comments == (root, reply)
+    assert sheet["B2"].value == 100
+    assert sheet.remove_threaded_comment(reply.id)
+    assert not sheet.remove_threaded_comment(reply.id)
+    assert reopen(book).worksheets["Review"].threaded_comments == (root,)
+    sheet.threaded_comments = ()
+    book.persons = ()
+    book = reopen(book)
+    assert book.persons == ()
+    assert book.worksheets["Review"].threaded_comments == ()
+
+
+def test_threaded_comments_reject_invalid_address_and_extension() -> None:
+    book = xl.Workbook()
+    sheet = book.worksheets.add("Review")
+    person = xl.Person(
+        id="{11111111-1111-1111-1111-111111111111}", display_name="Alice"
+    )
+    with pytest.raises(xl.InvalidInputError, match="extLst"):
+        book.add_person(dataclasses.replace(person, ext_list="<extLst>"))
+    comment = xl.ThreadedComment(
+        address="XFE1",
+        id="{22222222-2222-2222-2222-222222222222}",
+        person_id=person.id,
+        text="Hi",
+    )
+    with pytest.raises(xl.InvalidInputError):
+        sheet.add_threaded_comment(comment)
+    assert book.persons == ()
+    assert sheet.threaded_comments == ()
+
+
 def sample() -> xl.Workbook:
     book = xl.Workbook()
     sheet = book.worksheets.add("Data")

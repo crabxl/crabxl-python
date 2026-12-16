@@ -7,6 +7,7 @@ import os
 import re
 from collections.abc import Buffer, Callable, Iterable, Iterator, Sequence
 from typing import IO, TYPE_CHECKING, Any, Literal, Self, cast, overload, override
+from xml.etree import ElementTree
 
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWorkbook
@@ -22,11 +23,13 @@ from ._features import (
     Margins,
     Note,
     PageSetup,
+    Person,
     PlacedChart,
     PlacedImage,
     Properties,
     Series,
     Table,
+    ThreadedComment,
     ValidationValue,
 )
 from ._values import CellInput, Formula, Value
@@ -102,6 +105,28 @@ def _w3cdtf(value: dt.datetime | None) -> str | None:
 
 _DATE = re.compile(r"DATE\((\d+),(\d+),(\d+)\)")
 _TIME = re.compile(r"TIME\((\d+),(\d+),(\d+)\)")
+
+
+def _check_comment_extension(extension: str | None) -> None:
+    if extension is None:
+        return
+    namespace = (
+        "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
+    )
+    message = "Expected one well-formed threaded-comment extLst XML element"
+    try:
+        root = ElementTree.fromstring(
+            f'<wrapper xmlns="{namespace}">{extension}</wrapper>'
+        )
+    except ElementTree.ParseError as exc:
+        raise InvalidInputError(message) from exc
+    if (
+        len(root) != 1
+        or root[0].tag != f"{{{namespace}}}extLst"
+        or (root.text or "").strip()
+        or (root[0].tail or "").strip()
+    ):
+        raise InvalidInputError(message)
 
 
 def _temporal(text: str | None, kind: str) -> dt.date | dt.time | str | None:
@@ -370,6 +395,22 @@ class Workbook:
     # ----- Workbook data -----
 
     @property
+    def persons(self) -> tuple[Person, ...]:
+        """The workbook's directory of threaded-comment authors."""
+        return self._native.persons()
+
+    @persons.setter
+    def persons(self, persons: Sequence[Person]) -> None:
+        for person in persons:
+            _check_comment_extension(person.ext_list)
+        self._native.set_persons(persons)
+
+    def add_person(self, person: Person) -> None:
+        """Add a person or replace the entry with the same ID."""
+        _check_comment_extension(person.ext_list)
+        self._native.add_person(person)
+
+    @property
     def defined_names(self) -> DefinedNames:
         """The defined names, including print areas."""
         return DefinedNames(self)
@@ -557,6 +598,26 @@ class Worksheet:
         self._native.set_sheet_views(self._name, views)
 
     # ----- Objects -----
+
+    @property
+    def threaded_comments(self) -> tuple[ThreadedComment, ...]:
+        """Excel threaded comments and replies, separate from cell notes."""
+        return self._native.threaded_comments(self._name)
+
+    @threaded_comments.setter
+    def threaded_comments(self, comments: Sequence[ThreadedComment]) -> None:
+        for comment in comments:
+            _check_comment_extension(comment.ext_list)
+        self._native.set_threaded_comments(self._name, comments)
+
+    def add_threaded_comment(self, comment: ThreadedComment) -> None:
+        """Add a threaded comment or replace the entry with the same ID."""
+        _check_comment_extension(comment.ext_list)
+        self._native.add_threaded_comment(self._name, comment)
+
+    def remove_threaded_comment(self, id: str) -> bool:
+        """Remove a comment by ID, returning whether it was present."""
+        return self._native.remove_threaded_comment(self._name, id)
 
     @property
     def merges(self) -> Merges:

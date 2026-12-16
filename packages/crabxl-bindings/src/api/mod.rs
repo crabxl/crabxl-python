@@ -5,6 +5,7 @@
 
 pub(crate) mod convert;
 pub(crate) mod stream;
+mod threaded_comments;
 mod views;
 pub(crate) mod workbook;
 

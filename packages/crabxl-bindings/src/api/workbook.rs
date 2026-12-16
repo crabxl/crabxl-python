@@ -5,7 +5,7 @@ use super::convert::{
     partial_style_from_python, partial_style_to_python, raise, row_from_python, style_from_python,
     style_to_python, to_python,
 };
-use super::views;
+use super::{threaded_comments, views};
 use crabxl::features::{
     Chart, ChartKind, Comparison, ConditionalFormat, ConditionalKind, DataValidation, DefinedName,
     Hyperlink, Image, Margins, Note, Orientation, PageSetup, Series, Table, ValidationKind,
@@ -628,6 +628,54 @@ impl ApiWorkbook {
         let views = views::from_python(&views)?;
         self.sheet(py, sheet, |s| views::replace(s, views))
     }
+    // ----- Threaded comments -----
+    fn persons<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        threaded_comments::persons_to_python(py, self.book(py, Workbook::persons)?)
+    }
+    fn set_persons(&self, py: Python<'_>, persons: Vec<Bound<'_, PyAny>>) -> PyResult<()> {
+        let persons = persons
+            .iter()
+            .map(threaded_comments::person_from_python)
+            .collect::<PyResult<Vec<_>>>()?;
+        self.book(py, |book| book.set_persons(persons))
+    }
+    fn add_person(&self, py: Python<'_>, person: &Bound<'_, PyAny>) -> PyResult<()> {
+        let person = threaded_comments::person_from_python(person)?;
+        self.book(py, |book| book.add_person(person))
+    }
+    fn threaded_comments<'py>(
+        &self,
+        py: Python<'py>,
+        sheet: &str,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let comments = self.sheet(py, sheet, |sheet| sheet.threaded_comments())?;
+        threaded_comments::comments_to_python(py, comments)
+    }
+    fn set_threaded_comments(
+        &self,
+        py: Python<'_>,
+        sheet: &str,
+        comments: Vec<Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let comments = comments
+            .iter()
+            .map(threaded_comments::comment_from_python)
+            .collect::<PyResult<Vec<_>>>()?;
+        self.sheet(py, sheet, |sheet| sheet.set_threaded_comments(comments))
+    }
+    fn add_threaded_comment(
+        &self,
+        py: Python<'_>,
+        sheet: &str,
+        comment: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let comment = threaded_comments::comment_from_python(comment)?;
+        self.sheet(py, sheet, |sheet| sheet.add_threaded_comment(comment))
+    }
+    fn remove_threaded_comment(&self, py: Python<'_>, sheet: &str, id: &str) -> PyResult<bool> {
+        self.sheet(py, sheet, |sheet| sheet.remove_threaded_comment(id))
+    }
+
     fn insert_rows(&self, py: Python<'_>, sheet: &str, rows: &str) -> PyResult<()> {
         self.sheet(py, sheet, |s| s.insert_rows(rows))
     }

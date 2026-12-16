@@ -162,6 +162,39 @@ sheet.validations.add(
 )
 ```
 
+### Threaded comments
+
+Threaded comments are separate from cell notes. Register each author in
+the workbook's person directory, then add comments to a worksheet by
+cell address. Use stable GUIDs for person and comment IDs.
+
+```python
+from uuid import uuid4
+
+author = xl.Person(id="{" + str(uuid4()) + "}", display_name="Finance")
+book.add_person(author)
+comment = xl.ThreadedComment(
+    address="B2",
+    id="{" + str(uuid4()) + "}",
+    person_id=author.id,
+    text="Please verify the total.",
+)
+sheet.add_threaded_comment(comment)
+```
+
+For a reply, set `parent_id` to the parent comment's ID. To mark a thread
+resolved, update the root comment's `done` field using
+`dataclasses.replace` and add it again with the same ID. An optional
+`timestamp` is an ISO 8601 string. Use `CommentMention` records to point
+to people within the comment text, with offsets in UTF-16 code units.
+
+`book.persons` and `sheet.threaded_comments` return tuples. Assign a
+sequence to replace the entries or an empty sequence to clear them.
+`sheet.remove_threaded_comment(comment.id)` removes only the matching
+entry, not its replies. Remove replies separately before removing their
+parent or author. When editing a record from an existing workbook, keep
+its `ext_list` field to retain the extension XML.
+
 ## Charts
 
 ```python

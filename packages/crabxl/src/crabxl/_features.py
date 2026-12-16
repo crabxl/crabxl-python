@@ -15,6 +15,7 @@ __all__ = [
     "CalcStats",
     "Chart",
     "ChartKind",
+    "CommentMention",
     "Comparison",
     "ConditionalFormat",
     "DataValidation",
@@ -25,11 +26,13 @@ __all__ = [
     "Note",
     "Orientation",
     "PageSetup",
+    "Person",
     "PlacedChart",
     "PlacedImage",
     "Properties",
     "Series",
     "Table",
+    "ThreadedComment",
     "ValidationValue",
 ]
 
@@ -40,6 +43,42 @@ class CalcStats:
 
     calculated: int
     skipped: int
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    """An Excel threaded-comment author, identified by a GUID."""
+
+    id: str
+    display_name: str
+    user_id: str | None = None
+    provider_id: str | None = None
+    ext_list: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CommentMention:
+    """A mention of a person, with a zero-based span in UTF-16 code units."""
+
+    mention_person_id: str
+    mention_id: str
+    start_index: int
+    length: int
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadedComment:
+    """An Excel threaded comment or reply at an A1 cell address."""
+
+    address: str
+    id: str
+    person_id: str
+    text: str
+    timestamp: str | None = None
+    parent_id: str | None = None
+    done: bool | None = None
+    mentions: tuple[CommentMention, ...] = ()
+    ext_list: str | None = None
 
 
 type Comparison = Literal["between", "not_between", "==", "!=", ">", ">=", "<", "<="]
