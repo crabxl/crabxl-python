@@ -142,10 +142,9 @@ class Chartsheet(Worksheet):
             super().__init__(parent, title, _existing=_existing, _native=_native)
             return
         self.parent = parent
-        self._title = (title or "Chart") if parent else ""
-        if parent:
-            self._validate_title(self._title)
         self._existing, self._native = False, None
+        self._title = ""
+        self.title = title or "Chart"
         self._charts = []
         self._chartsheet_state = {
             "values": dict.fromkeys(_XML_TYPES),
@@ -188,6 +187,15 @@ class Chartsheet(Worksheet):
         if "sheet_state" in state:
             return state["sheet_state"]
         return super().sheet_state
+
+    @Worksheet.title.setter
+    def title(self, title):
+        if self._native is not None or self._existing:
+            Worksheet.title.fset(self, title)
+        elif self.parent is not None:
+            self._validate_title(title)
+            if title != self._title:
+                self._title = self.parent._unique_title(title)
 
     @sheet_state.setter
     def sheet_state(self, state):
@@ -259,9 +267,9 @@ class Chartsheet(Worksheet):
             "root": root,
             "values": values,
             "serialized": {
-                tag: tostring(value.to_tree()) if value is not None else None
-                for tag in _PROPERTIES
-                if (value := values[tag]) is not None
+                tag: tostring(value.to_tree(tag))
+                for tag, value in values.items()
+                if tag != "drawing" and value is not None
             },
         }
         state["previous"] = self._chartsheet_xml()
@@ -273,22 +281,23 @@ class Chartsheet(Worksheet):
         state = getattr(self, "_chartsheet_state", None)
         if state is None:
             return None
+        saved_tags = tuple(tag for tag in self.__elements__ if tag != "drawing")
         root = deepcopy(state["root"])
         for child in list(root):
             if (
                 isinstance(child.tag, str)
-                and child.tag.rsplit("}", 1)[-1] in _PROPERTIES
+                and child.tag.rsplit("}", 1)[-1] in saved_tags
             ):
                 root.remove(child)
         position = 0
-        for tag in _PROPERTIES:
+        for tag in saved_tags:
             value = state["values"][tag]
             original = state["root"].find("{*}" + tag)
-            serialized = tostring(value.to_tree()) if value is not None else None
+            serialized = tostring(value.to_tree(tag)) if value is not None else None
             if serialized == state["serialized"].get(tag):
                 element = deepcopy(original) if original is not None else None
             elif value is not None and (tag != "headerFooter" or value):
-                element = _merge_property(original, value.to_tree(), value)
+                element = _merge_property(original, value.to_tree(tag), value)
             else:
                 element = None
             if element is not None:

@@ -910,6 +910,7 @@ def _write_only_chartsheet():
 
         __init__ = WriteOnlyWorksheet.__init__
         sheet_state = WriteOnlyWorksheet.sheet_state
+        title = WriteOnlyWorksheet.title
 
         def add_image(self, img, anchor=None):
             raise TypeError("A streaming chartsheet accepts charts")

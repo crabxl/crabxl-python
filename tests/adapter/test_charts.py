@@ -62,6 +62,67 @@ def test_chartsheet_xml_and_constructor_match_openpyxl():
     assert snapshots[0] == snapshots[1]
 
 
+def test_detached_chartsheet_title_matches_openpyxl():
+    for engine in (openpyxl, crabxl):
+        chartsheet = importlib.import_module(engine.__name__ + ".chartsheet")
+        book = engine.Workbook()
+        book.create_chartsheet("Chart")
+        standalone = chartsheet.Chartsheet(parent=book)
+        assert standalone.title == "Chart1"
+        standalone.title = "Sheet"
+        assert standalone.title == "Sheet1"
+        parentless = chartsheet.Chartsheet()
+        parentless.title = "Other"
+        assert parentless.title == ""
+        book.close()
+
+
+def test_chartsheet_relationships_edit_saved_xml(tmp_path):
+    from xml.etree.ElementTree import SubElement, tostring
+
+    source = tmp_path / "source.xlsx"
+    book = openpyxl.Workbook()
+    book.create_chartsheet()
+    book.save(source)
+    book.close()
+    with ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    part = "xl/chartsheets/sheet1.xml"
+    ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    root = fromstring(parts[part])
+    for tag, identity in (("picture", "rId3"), ("drawingHF", "rId4")):
+        SubElement(root, tag, {f"{{{ns}}}id": identity})
+    root.remove(root.find("{*}drawing"))
+    parts[part] = tostring(root)
+    parts["xl/chartsheets/_rels/sheet1.xml.rels"] = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId3" Type="{ns}/image" Target="../../docProps/app.xml"/>'
+        f'<Relationship Id="rId4" Type="{ns}/vmlDrawing" Target="../../docProps/core.xml"/>'
+        "</Relationships>"
+    ).encode()
+    with ZipFile(source, "w") as archive:
+        for name, data in parts.items():
+            archive.writestr(name, data)
+    snapshots = []
+    for engine in (openpyxl, crabxl):
+        book = engine.load_workbook(source)
+        sheet = book.chartsheets[0]
+        sheet.picture = None
+        sheet.drawingHF.lho = 7
+        output = tmp_path / "chart.xlsx"
+        book.save(output)
+        with ZipFile(output) as archive:
+            output_part = next(
+                name
+                for name in archive.namelist()
+                if name.startswith("xl/chartsheets/sheet")
+            )
+            root = fromstring(archive.read(output_part))
+        snapshots.append((root.find("{*}picture"), root.find("{*}drawingHF").attrib))
+        book.close()
+    assert snapshots[0] == snapshots[1]
+
+
 def test_chartsheet_edits_preserve_unmodelled_properties(tmp_path):
     from xml.etree.ElementTree import Element, SubElement, tostring
 
