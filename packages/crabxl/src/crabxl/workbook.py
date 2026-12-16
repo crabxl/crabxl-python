@@ -29,6 +29,7 @@ from ._features import (
     ValidationValue,
 )
 from ._values import CellInput, Formula, Value
+from ._views import SheetView
 from .errors import ConversionError, FileFormatError, InvalidInputError, NotFoundError
 from .styles import Color, Style
 
@@ -543,6 +544,15 @@ class Worksheet:
     @freeze_panes.setter
     def freeze_panes(self, cell: str | None) -> None:
         self._native.freeze_panes(self._name, cell)
+
+    @property
+    def sheet_views(self) -> tuple[SheetView, ...]:
+        """Display settings in workbook-window order, read without loading cells."""
+        return self._native.sheet_views(self._name)
+
+    @sheet_views.setter
+    def sheet_views(self, views: Sequence[SheetView]) -> None:
+        self._native.set_sheet_views(self._name, views)
 
     # ----- Objects -----
 

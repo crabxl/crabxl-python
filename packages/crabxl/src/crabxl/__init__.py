@@ -31,6 +31,7 @@ from ._features import (
     ValidationValue,
 )
 from ._values import CellInput, ErrorValue, Formula, RichText, TextRun, Value
+from ._views import Pane, PanePosition, PaneState, Selection, SheetView, ViewMode
 from .errors import (
     ConversionError,
     CrabXLError,
@@ -124,6 +125,9 @@ __all__ = [
     "Numbers",
     "Orientation",
     "PageSetup",
+    "Pane",
+    "PanePosition",
+    "PaneState",
     "PartialStyle",
     "PlacedChart",
     "PlacedImage",
@@ -134,7 +138,9 @@ __all__ = [
     "RichText",
     "Row",
     "RowSpan",
+    "Selection",
     "Series",
+    "SheetView",
     "Side",
     "Source",
     "StateError",
@@ -147,6 +153,7 @@ __all__ = [
     "Validations",
     "ValidationValue",
     "Value",
+    "ViewMode",
     "Visibility",
     "Workbook",
     "Worksheet",

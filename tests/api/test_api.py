@@ -8,6 +8,7 @@ import io
 import os
 import stat
 from decimal import Decimal
+from typing import assert_type
 
 import crabxl as xl
 import openpyxl
@@ -30,6 +31,85 @@ def sample() -> xl.Workbook:
     sheet.extend([["North", 10], ["South", 20], ["West", 30]])
     sheet["B5"].value = xl.Formula("SUM(B2:B4)")
     return book
+
+
+def test_sheet_views_round_trip() -> None:
+    book = sample()
+    sheet = book.worksheets["Data"]
+    views = assert_type(sheet.sheet_views, tuple[xl.SheetView, ...])
+    view = dataclasses.replace(
+        views[0],
+        show_grid_lines=False,
+        show_formulas=True,
+        zoom_scale=125,
+        zoom_scale_normal=90,
+        mode="pageLayout",
+        pane=xl.Pane(
+            y_split=2, top_left_cell="A3", active_pane="bottomLeft", state="frozen"
+        ),
+        selections=(
+            xl.Selection(pane="bottomLeft", active_cell="B3", ranges="B3:C4 D6"),
+        ),
+    )
+    sheet.sheet_views = (view, xl.SheetView(workbook_view_id=1, zoom_scale=80))
+    loaded = reopen(book).worksheets["Data"]
+    assert loaded.sheet_views == sheet.sheet_views
+    assert loaded.freeze_panes == "A3"
+    assert loaded["B3"].value == 20
+
+    with pytest.raises(xl.InvalidInputError, match="Pane splits must be finite"):
+        loaded.sheet_views = (
+            dataclasses.replace(view, pane=xl.Pane(x_split=float("nan"))),
+        )
+    assert loaded.sheet_views == sheet.sheet_views
+
+    loaded.freeze_panes = None
+    assert loaded.sheet_views[0].pane is None
+    assert loaded.sheet_views[0].zoom_scale == 125
+    assert loaded.sheet_views[1] == sheet.sheet_views[1]
+    loaded.sheet_views = []
+    assert loaded.sheet_views == (xl.SheetView(),)
+
+
+def test_sheet_view_edits_preserve_extensions() -> None:
+    import zipfile
+
+    part = "xl/worksheets/sheet1.xml"
+    view_ext = b'<extLst><ext uri="urn:view"><marker xmlns="urn:test"/></ext></extLst>'
+    container_ext = (
+        b'<extLst><ext uri="urn:views"><marker xmlns="urn:test"/></ext></extLst>'
+    )
+    original = io.BytesIO()
+    foreign = openpyxl.Workbook()
+    foreign.active.title = "Data"
+    foreign.save(original)
+    patched = io.BytesIO()
+    with (
+        zipfile.ZipFile(original) as source,
+        zipfile.ZipFile(patched, "w") as target,
+    ):
+        assert part in source.namelist()
+        for name in source.namelist():
+            data = source.read(name)
+            if name == part:
+                data = data.replace(b"</sheetView>", view_ext + b"</sheetView>")
+                data = data.replace(b"</sheetViews>", container_ext + b"</sheetViews>")
+                assert view_ext in data and container_ext in data
+            target.writestr(name, data)
+
+    book = xl.Workbook.open(patched.getvalue())
+    sheet = book.worksheets["Data"]
+    [view] = sheet.sheet_views
+    with pytest.raises(xl.UnsupportedError, match="extension metadata"):
+        sheet.sheet_views = (xl.SheetView(workbook_view_id=1),)
+    assert sheet.sheet_views == (view,)
+
+    sheet.sheet_views = (dataclasses.replace(view, zoom_scale=150),)
+    with zipfile.ZipFile(io.BytesIO(book.to_bytes())) as result:
+        xml = result.read(part)
+    assert b'zoomScale="150"' in xml
+    assert b'uri="urn:view"' in xml
+    assert b'uri="urn:views"' in xml
 
 
 def test_new_workbook_is_empty_and_needs_a_sheet() -> None:

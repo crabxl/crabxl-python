@@ -5,6 +5,7 @@ use super::convert::{
     partial_style_from_python, partial_style_to_python, raise, row_from_python, style_from_python,
     style_to_python, to_python,
 };
+use super::views;
 use crabxl::features::{
     Chart, ChartKind, Comparison, ConditionalFormat, ConditionalKind, DataValidation, DefinedName,
     Hyperlink, Image, Margins, Note, Orientation, PageSetup, Series, Table, ValidationKind,
@@ -601,6 +602,19 @@ impl ApiWorkbook {
             Some(cell) => s.freeze_panes(cell),
             None => s.unfreeze_panes(),
         })
+    }
+    fn sheet_views<'py>(&self, py: Python<'py>, sheet: &str) -> PyResult<Bound<'py, PyTuple>> {
+        let views = self.sheet(py, sheet, |s| s.sheet_views())?;
+        views::to_python(py, views)
+    }
+    fn set_sheet_views(
+        &self,
+        py: Python<'_>,
+        sheet: &str,
+        views: Vec<Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let views = views::from_python(&views)?;
+        self.sheet(py, sheet, |s| views::replace(s, views))
     }
     fn insert_rows(&self, py: Python<'_>, sheet: &str, rows: &str) -> PyResult<()> {
         self.sheet(py, sheet, |s| s.insert_rows(rows))

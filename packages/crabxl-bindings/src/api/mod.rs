@@ -5,6 +5,7 @@
 
 pub(crate) mod convert;
 pub(crate) mod stream;
+mod views;
 pub(crate) mod workbook;
 
 use pyo3::prelude::*;

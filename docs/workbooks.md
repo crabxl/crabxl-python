@@ -77,6 +77,32 @@ sheet.freeze_panes = "B2"  # Freeze the first row and column. None unfreezes.
 sheet.merges.add("E1:G1")
 ```
 
+### Worksheet views
+
+`sheet.sheet_views` is a tuple of `xl.SheetView` values, one per workbook
+window. The values are immutable: use `dataclasses.replace` to edit a view
+and assign the updated sequence back to the sheet.
+
+```python
+from dataclasses import replace
+
+primary, *other_views = sheet.sheet_views
+sheet.sheet_views = (
+    replace(primary, show_grid_lines=False, zoom_scale=125, mode="pageLayout"),
+    *other_views,
+)
+```
+
+Set a view's `pane` to an `xl.Pane` for split or frozen panes, and its
+`selections` to a tuple of `xl.Selection` values for the active cells and
+selected ranges. The `mode` is `"normal"`, `"pageLayout"`, or
+`"pageBreakPreview"`. Use `sheet.freeze_panes` if you only need to freeze
+rows or columns. Display changes leave cell contents and printing settings
+alone. Keep each view's `workbook_view_id` when editing it so Excel can
+match it to the right window and CrabXL can preserve its extension metadata.
+Assign an empty sequence to reset to the default view unless that would
+remove a view with extension metadata.
+
 ## Insert and delete rows and columns
 
 ```python
