@@ -32,6 +32,22 @@ _RELATIONS = {
     "picture": SheetBackgroundPicture,
 }
 _XML_TYPES = {**_PROPERTIES, **_RELATIONS}
+_CHARTSHEET_XML_ORDER = (
+    "sheetPr",
+    "sheetViews",
+    "sheetProtection",
+    "customSheetViews",
+    "pageMargins",
+    "pageSetup",
+    "headerFooter",
+    "drawing",
+    "legacyDrawing",
+    "legacyDrawingHF",
+    "drawingHF",
+    "picture",
+    "webPublishItems",
+    "extLst",
+)
 
 
 def _merge_property(original, replacement, value):
@@ -290,7 +306,6 @@ class Chartsheet(Worksheet):
                 and child.tag.rsplit("}", 1)[-1] in saved_tags
             ):
                 root.remove(child)
-        position = 0
         for tag in saved_tags:
             value = state["values"][tag]
             original = state["root"].find("{*}" + tag)
@@ -302,8 +317,14 @@ class Chartsheet(Worksheet):
             else:
                 element = None
             if element is not None:
-                root.insert(position, element)
-                position += 1
+                root.append(element)
+        order = {tag: index for index, tag in enumerate(_CHARTSHEET_XML_ORDER)}
+        root[:] = sorted(
+            root,
+            key=lambda child: order.get(
+                localname(child) if isinstance(child.tag, str) else None, len(order)
+            ),
+        )
         return tostring(root)
 
     def _flush_features(self):

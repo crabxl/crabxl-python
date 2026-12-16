@@ -77,7 +77,8 @@ def test_detached_chartsheet_title_matches_openpyxl():
         book.close()
 
 
-def test_chartsheet_relationships_edit_saved_xml(tmp_path):
+@pytest.mark.parametrize("keep_picture", [False, True])
+def test_chartsheet_relationships_edit_saved_xml(tmp_path, keep_picture):
     from xml.etree.ElementTree import SubElement, tostring
 
     source = tmp_path / "source.xlsx"
@@ -90,7 +91,12 @@ def test_chartsheet_relationships_edit_saved_xml(tmp_path):
     part = "xl/chartsheets/sheet1.xml"
     ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     root = fromstring(parts[part])
-    for tag, identity in (("picture", "rId3"), ("drawingHF", "rId4")):
+    for tag, identity in (
+        ("legacyDrawing", "rId5"),
+        ("legacyDrawingHF", "rId6"),
+        ("drawingHF", "rId4"),
+        ("picture", "rId3"),
+    ):
         SubElement(root, tag, {f"{{{ns}}}id": identity})
     root.remove(root.find("{*}drawing"))
     parts[part] = tostring(root)
@@ -98,6 +104,8 @@ def test_chartsheet_relationships_edit_saved_xml(tmp_path):
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         f'<Relationship Id="rId3" Type="{ns}/image" Target="../../docProps/app.xml"/>'
         f'<Relationship Id="rId4" Type="{ns}/vmlDrawing" Target="../../docProps/core.xml"/>'
+        f'<Relationship Id="rId5" Type="{ns}/vmlDrawing" Target="../../docProps/core.xml"/>'
+        f'<Relationship Id="rId6" Type="{ns}/vmlDrawing" Target="../../docProps/core.xml"/>'
         "</Relationships>"
     ).encode()
     with ZipFile(source, "w") as archive:
@@ -107,7 +115,8 @@ def test_chartsheet_relationships_edit_saved_xml(tmp_path):
     for engine in (openpyxl, crabxl):
         book = engine.load_workbook(source)
         sheet = book.chartsheets[0]
-        sheet.picture = None
+        if not keep_picture:
+            sheet.picture = None
         sheet.drawingHF.lho = 7
         output = tmp_path / "chart.xlsx"
         book.save(output)
@@ -118,7 +127,20 @@ def test_chartsheet_relationships_edit_saved_xml(tmp_path):
                 if name.startswith("xl/chartsheets/sheet")
             )
             root = fromstring(archive.read(output_part))
-        snapshots.append((root.find("{*}picture"), root.find("{*}drawingHF").attrib))
+        picture = root.find("{*}picture")
+        snapshots.append(
+            (
+                picture.attrib if picture is not None else None,
+                root.find("{*}drawingHF").attrib,
+            )
+        )
+        if engine is crabxl:
+            tags = {"legacyDrawing", "legacyDrawingHF", "drawingHF", "picture"}
+            relations = [node.tag.rsplit("}", 1)[-1] for node in root]
+            expected = ["legacyDrawing", "legacyDrawingHF", "drawingHF"]
+            if keep_picture:
+                expected.append("picture")
+            assert [tag for tag in relations if tag in tags] == expected
         book.close()
     assert snapshots[0] == snapshots[1]
 
