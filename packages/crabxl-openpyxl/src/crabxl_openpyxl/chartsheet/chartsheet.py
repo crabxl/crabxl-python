@@ -1,6 +1,7 @@
 """A workbook tab containing charts and no worksheet cells."""
 
 from ..drawing.spreadsheet_drawing import AbsoluteAnchor
+from ..workbook.child import avoid_duplicate_name
 from ..worksheet.drawing import Drawing
 from ..worksheet.header_footer import HeaderFooter
 from ..worksheet.page import PageMargins, PrintPageSetup
@@ -195,7 +196,7 @@ class Chartsheet(Worksheet):
         elif self.parent is not None:
             self._validate_title(title)
             if title != self._title:
-                self._title = self.parent._unique_title(title)
+                self._title = avoid_duplicate_name(self.parent.sheetnames, title)
 
     @sheet_state.setter
     def sheet_state(self, state):
