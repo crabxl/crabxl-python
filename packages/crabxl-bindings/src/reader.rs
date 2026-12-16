@@ -422,7 +422,7 @@ impl NativeReader {
             .as_mut()
             .ok_or_else(closed)?
             .worksheet_dimension(name)
-            .map_err(failure)?
+            .map_err(load_failure)?
             .map(|range| {
                 (
                     range.start.row.get() + 1,

@@ -70,6 +70,19 @@ def dated(path):
     book.save(path)
 
 
+def test_read_only_unlimited_reports_bad_zip():
+    source = BytesIO()
+    openpyxl.Workbook().save(source)
+    data = bytearray(source.getvalue())
+    with zipfile.ZipFile(source) as archive:
+        offset = archive.getinfo("xl/worksheets/sheet1.xml").header_offset
+    data[offset : offset + 4] = b"BAD!"
+    with pytest.raises(zipfile.BadZipFile):
+        openpyxl.load_workbook(BytesIO(data), read_only=True)
+    with pytest.raises(zipfile.BadZipFile):
+        crabxl.load_workbook(BytesIO(data), read_only=True, limits="unlimited")
+
+
 @pytest.mark.parametrize("change", ["epoch", "iso_dates"])
 def test_loaded_date_options_keep_date_values(tmp_path, change):
     source, output = tmp_path / "in.xlsx", tmp_path / "out.xlsx"
