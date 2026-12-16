@@ -601,7 +601,12 @@ fn load_failure(error: Error) -> PyErr {
     if sources.any(|cause| {
         matches!(
             cause.downcast_ref::<ZipError>(),
-            Some(ZipError::InvalidArchive(_))
+            Some(
+                ZipError::InvalidArchive(_)
+                    | ZipError::UnsupportedArchive(
+                        "Support for multi-disk files is not implemented"
+                    )
+            )
         ) || cause
             .downcast_ref::<std::io::Error>()
             .or_else(|| cause.downcast_ref::<Arc<std::io::Error>>().map(Arc::as_ref))

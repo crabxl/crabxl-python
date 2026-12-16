@@ -3,6 +3,7 @@
 import zipfile
 from datetime import datetime
 from io import BytesIO
+from struct import pack, unpack_from
 from xml.etree.ElementTree import fromstring, tostring
 
 import crabxl_openpyxl as crabxl
@@ -81,6 +82,23 @@ def test_read_only_unlimited_reports_bad_zip():
         openpyxl.load_workbook(BytesIO(data), read_only=True)
     with pytest.raises(zipfile.BadZipFile):
         crabxl.load_workbook(BytesIO(data), read_only=True, limits="unlimited")
+
+
+def test_zip64_disk_mismatch_reports_bad_zip():
+    source = BytesIO()
+    openpyxl.Workbook().save(source)
+    data = bytearray(source.getvalue())
+    end = data.rindex(b"PK\x05\x06")
+    entries, total, length, offset = unpack_from("<HHII", data, end + 8)
+    zip64 = pack(
+        "<4sQ2H2L4Q", b"PK\x06\x06", 44, 45, 45, 0, 1, entries, total, length, offset
+    )
+    locator = pack("<4sLQL", b"PK\x06\x07", 1, end, 1)
+    data[end + 8 : end + 20] = b"\xff" * 12
+    data[end:end] = zip64 + locator
+    for load in (openpyxl.load_workbook, crabxl.load_workbook):
+        with pytest.raises(zipfile.BadZipFile):
+            load(BytesIO(data))
 
 
 @pytest.mark.parametrize("change", ["epoch", "iso_dates"])
