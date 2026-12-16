@@ -12,6 +12,7 @@ from typing import Literal
 from .styles import PartialStyle
 
 __all__ = [
+    "CalcStats",
     "Chart",
     "ChartKind",
     "Comparison",
@@ -31,6 +32,15 @@ __all__ = [
     "Table",
     "ValidationValue",
 ]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CalcStats:
+    """Counts of formulas with a cached result and formulas with no result."""
+
+    calculated: int
+    skipped: int
+
 
 type Comparison = Literal["between", "not_between", "==", "!=", ">", ">=", "<", "<="]
 """A comparison for validation and conditional formats."""

@@ -139,7 +139,11 @@ Every object is an immutable value, and reading gives back the same type:
 hyperlink, assign `None`. Document dates, `Properties.created` and
 `Properties.modified`, are timezone-aware `datetime` values. The cells of a
 totals row hold text, a formula such as `SUBTOTAL(109,D2:D100)`, or nothing.
-`book.calculate()` calculates every formula and stores the results.
+`book.calculate()` stores formula results in the workbook and returns an
+`xl.CalcStats` value. Use `stats.calculated` for the number of formulas
+that received a cached result and `stats.skipped` for formulas that did
+not produce a cacheable result. Skipped formulas lose any previous cached
+value.
 
 Each collection removes by range: `sheet.validations.remove("A2:A9")`,
 `sheet.conditional_formats.remove(...)`, `sheet.images.remove(...)` and

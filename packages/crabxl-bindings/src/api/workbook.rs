@@ -361,8 +361,9 @@ impl ApiWorkbook {
             .map_err(|e| raise(py, e, Phase::Edit))?;
         Ok(PyBytes::new(py, bytes.get_ref()))
     }
-    fn calculate(&self, py: Python<'_>) -> PyResult<()> {
-        self.book(py, |book| book.calculate().map(|_| ()))
+    fn calculate(&self, py: Python<'_>) -> PyResult<(usize, usize)> {
+        let stats = self.book(py, |book| book.calculate())?;
+        Ok((stats.calculated, stats.skipped))
     }
 
     // ----- Sheets -----

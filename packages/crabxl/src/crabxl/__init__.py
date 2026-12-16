@@ -11,6 +11,7 @@ The openpyxl interface is the package crabxl-openpyxl; install
 """
 
 from ._features import (
+    CalcStats,
     Chart,
     ChartKind,
     Comparison,
@@ -90,6 +91,7 @@ __all__ = [
     "AddOnly",
     "Alignment",
     "Border",
+    "CalcStats",
     "CellInput",
     "Chart",
     "ChartKind",

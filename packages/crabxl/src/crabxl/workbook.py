@@ -12,6 +12,7 @@ from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWorkbook
 
 from ._features import (
+    CalcStats,
     Chart,
     ConditionalFormat,
     DataValidation,
@@ -340,9 +341,10 @@ class Workbook:
         """The workbook as XLSX bytes."""
         return self._native.save_bytes(compression, recalculate_on_open)
 
-    def calculate(self) -> None:
-        """Calculate every formula and store the results as cached values."""
-        self._native.calculate()
+    def calculate(self) -> CalcStats:
+        """Cache formula results and return the counts of calculated and skipped formulas."""
+        calculated, skipped = self._native.calculate()
+        return CalcStats(calculated=calculated, skipped=skipped)
 
     # ----- Sheets -----
 

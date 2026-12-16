@@ -33,6 +33,19 @@ def sample() -> xl.Workbook:
     return book
 
 
+def test_calculate_returns_stats_and_stores_cached_values() -> None:
+    book = sample()
+    sheet = book.worksheets["Data"]
+    sheet["B5"].value = xl.Formula("B2+B3+B4")
+    sheet["B6"].value = xl.Formula("B6+1")
+    stats = assert_type(book.calculate(), xl.CalcStats)
+    assert stats == xl.CalcStats(calculated=1, skipped=1)
+    saved = reopen(book).worksheets["Data"]
+    assert saved["B5"].value == 60
+    assert saved["B6"].value is None
+    assert xl.Workbook().calculate() == xl.CalcStats(calculated=0, skipped=0)
+
+
 def test_sheet_views_round_trip() -> None:
     book = sample()
     sheet = book.worksheets["Data"]
