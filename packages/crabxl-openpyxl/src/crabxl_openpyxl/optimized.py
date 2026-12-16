@@ -4,7 +4,7 @@ from weakref import WeakValueDictionary
 
 from . import Worksheet, _decode, _encode, _letters
 from .cell.cell import Cell
-from .styles._base import StyleProxy, _StyleFlag, _style_types
+from .styles._base import StyleProxy, _style_types, _StyleFlag
 from .utils.exceptions import WorkbookAlreadySaved
 
 _STYLE_COMPONENT_TYPES = {
