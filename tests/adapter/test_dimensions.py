@@ -6,6 +6,47 @@ from copy import copy
 import pytest
 
 
+@pytest.mark.parametrize("mode", ["new", "loaded", "write_only"])
+def test_dimension_style_flags_round_trip(tmp_path, mode):
+    import crabxl_openpyxl as crabxl
+    import openpyxl
+
+    source = tmp_path / "source.xlsx"
+    with_book = openpyxl.Workbook()
+    with_book.active.row_dimensions[1].quotePrefix = True
+    with_book.active.column_dimensions["B"].pivotButton = True
+    with_book.save(source)
+    with_book.close()
+    book = (
+        crabxl.load_workbook(source)
+        if mode == "loaded"
+        else crabxl.Workbook(write_only=mode == "write_only")
+    )
+    sheet = book.create_sheet() if mode == "write_only" else book.active
+    row, column = sheet.row_dimensions[1], sheet.column_dimensions["B"]
+    assert (row.quotePrefix, column.pivotButton) == ((mode == "loaded"),) * 2
+    assert not row.pivotButton and not column.quotePrefix
+    row.quotePrefix, row.pivotButton = False, True
+    column.quotePrefix, column.pivotButton = True, False
+    sheet.row_dimensions[2] = copy(row)
+    sheet.append(["data", 1])
+    sheet.append(["data", 2])
+    target = tmp_path / "flags.xlsx"
+    book.save(target)
+    book.close()
+    for engine in (openpyxl, crabxl):
+        saved = engine.load_workbook(target)
+        try:
+            sheet = saved.active
+            for index in (1, 2):
+                assert not sheet.row_dimensions[index].quotePrefix
+                assert sheet.row_dimensions[index].pivotButton
+            assert sheet.column_dimensions["B"].quotePrefix
+            assert not sheet.column_dimensions["B"].pivotButton
+        finally:
+            saved.close()
+
+
 @pytest.mark.parametrize("loaded", [False, True])
 @pytest.mark.parametrize("write_only", [False, True])
 def test_dimension_metadata_matches_reference(tmp_path, loaded, write_only):

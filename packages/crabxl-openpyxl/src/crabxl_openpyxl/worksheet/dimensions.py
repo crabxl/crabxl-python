@@ -9,7 +9,7 @@ from ..compat import safe_string
 from ..descriptors import Bool, Float, Integer
 from ..descriptors.serialisable import Serialisable
 from ..styles import Alignment, Border, Font, GradientFill, PatternFill, Protection
-from ..styles._base import StyleProxy, component
+from ..styles._base import StyleProxy, _StyleFlag, component
 from ..utils.cell import column_index_from_string, get_column_letter
 from ..xml.functions import Element
 
@@ -21,6 +21,7 @@ _COMPONENTS = {
     "protection": Protection,
 }
 _ALIASES = {"ht": "height", "outline_level": "outlineLevel", "auto_size": "bestFit"}
+_STYLE_FLAGS = {"pivotButton": 6, "quotePrefix": 7}
 _DEFAULTS = {
     "hidden": False,
     "outlineLevel": 0,
@@ -81,6 +82,9 @@ class Dimension:
             if number < BUILTIN_FORMATS_MAX_SIZE
             else workbook._number_formats[number - BUILTIN_FORMATS_MAX_SIZE]
         )
+        for name in _STYLE_FLAGS:
+            if getattr(style, name):
+                setattr(self, name, True)
 
     def __iter__(self):
         for key in self.__fields__:
@@ -102,6 +106,11 @@ class Dimension:
                 "_components",
                 {name: copy(getattr(self, name)) for name in _COMPONENTS},
             )
+        value._components.update(
+            (name, flag)
+            for name, flag in self._components.items()
+            if name in _STYLE_FLAGS
+        )
         return value
 
     def _initialize(self, worksheet, index, metadata):
@@ -201,6 +210,17 @@ class Dimension:
 
     def __getattr__(self, name):
         name = _ALIASES.get(name, name)
+        if name in _STYLE_FLAGS:
+            flag = self._components.get(name)
+            if flag is not None:
+                return flag.value
+            style_id = self._metadata().get("style_id")
+            return bool(
+                style_id
+                and self.parent.parent._style_owner().style_array(style_id)[
+                    _STYLE_FLAGS[name]
+                ]
+            )
         if name in _COMPONENTS:
             value = self._components.get(name)
             if value is None:
@@ -242,6 +262,18 @@ class Dimension:
 
     def __setattr__(self, name, value):
         name = _ALIASES.get(name, name)
+        if name in _STYLE_FLAGS:
+            flag = _StyleFlag(name, value)
+            if self._holder is None:
+                self._components[name] = flag
+            else:
+                self._holder._call(
+                    "set_dimension_component",
+                    self._holder.rows,
+                    self._holder._index(self._index),
+                    flag._native(),
+                )
+            return
         if name in _COMPONENTS:
             if isinstance(value, StyleProxy):
                 value = value._target

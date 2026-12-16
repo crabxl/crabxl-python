@@ -4,7 +4,7 @@ from weakref import WeakValueDictionary
 
 from . import Worksheet, _decode, _encode, _letters
 from .cell.cell import Cell
-from .styles._base import StyleProxy, _style_types
+from .styles._base import StyleProxy, _StyleFlag, _style_types
 from .utils.exceptions import WorkbookAlreadySaved
 
 _STYLE_COMPONENT_TYPES = {
@@ -351,20 +351,6 @@ class ReadOnlyWorksheet(Worksheet):
         raise TypeError("Read-only worksheets cannot be modified")
 
     insert_cols = delete_rows = delete_cols = move_range = insert_rows
-
-
-class _StyleFlag:
-    """A boolean xf marker in the same directive form as appearance components."""
-
-    __slots__ = ("name", "value")
-
-    def __init__(self, name, value):
-        self.name, self.value = name, bool(value)
-
-    def _native(self):
-        from crabxl_bindings._native import make_style_component
-
-        return make_style_component(self.name, {"value": self.value})
 
 
 class WriteOnlyCell:

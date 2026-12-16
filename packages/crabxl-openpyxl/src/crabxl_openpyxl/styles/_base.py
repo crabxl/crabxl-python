@@ -6,6 +6,16 @@ from functools import cache
 from crabxl_bindings._native import make_style_component
 
 
+class _StyleFlag:
+    __slots__ = ("name", "value")
+
+    def __init__(self, name, value):
+        self.name, self.value = name, bool(value)
+
+    def _native(self):
+        return make_style_component(self.name, {"value": self.value})
+
+
 class StyleValue:
     _fields = ()
     _aliases = {}
