@@ -96,13 +96,12 @@ class Reader:
     Each iterator reads its own stream, so several can run at once.
     """
 
-    __slots__ = ("_native", "_closed")
+    __slots__ = ("_native",)
 
     def __init__(self, native: ApiReader, /) -> None:
         """Use :meth:`Reader.open`."""
         super().__init__()
         self._native = native
-        self._closed = False
 
     @classmethod
     def open(
@@ -130,7 +129,7 @@ class Reader:
         return names
 
     def _check(self) -> None:
-        if self._closed:
+        if self._native.is_closed():
             raise StateError("The reader is closed")
 
     @property
@@ -142,7 +141,7 @@ class Reader:
     def close(self) -> None:
         """Close the reader. Open iterators stop, and later use raises
         StateError."""
-        self._closed = True
+        self._native.close()
 
     def __enter__(self) -> Self:
         return self
@@ -215,8 +214,7 @@ class WorksheetReader:
         stream = self._reader._native.rows(self.name, columns, skip, limit, size)
         try:
             while True:
-                if self._reader._closed:
-                    raise StateError("The reader is closed")
+                self._reader._check()
                 batch = stream.next_batch()
                 if batch is None:
                     return
@@ -240,8 +238,7 @@ class WorksheetReader:
         :param skip: Skip this many rows from the top, such as a header row.
         :param limit: Stop after this many rows of the sheet.
         """
-        for batch in self.iter_batches(1024, columns=columns, skip=skip, limit=limit):
-            yield from batch
+        return self._reader._native.iter_rows(self.name, columns, skip, limit)
 
     @override
     def __repr__(self) -> str:

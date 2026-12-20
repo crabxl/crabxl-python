@@ -34,6 +34,7 @@ pub(crate) struct ApiReader {
     options: OpenOptions,
     modes: Modes,
     names: Vec<String>,
+    closed: AtomicBool,
 }
 
 #[pymethods]
@@ -65,6 +66,7 @@ impl ApiReader {
             names: reader.sheet_names(),
             source,
             options,
+            closed: AtomicBool::new(false),
             modes: Modes {
                 exact_numbers,
                 serial_dates,
@@ -73,6 +75,33 @@ impl ApiReader {
     }
     fn sheet_names(&self) -> Vec<String> {
         self.names.clone()
+    }
+    fn close(&self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Relaxed)
+    }
+    fn iter_rows(
+        slf: Py<Self>,
+        py: Python<'_>,
+        sheet: String,
+        columns: Option<String>,
+        skip: u32,
+        limit: Option<u32>,
+    ) -> PyResult<ApiRowIter> {
+        Ok(ApiRowIter {
+            reader: slf,
+            row_type: py.import("crabxl.read")?.getattr("Row")?.unbind(),
+            start: Some(RowStart {
+                sheet,
+                columns,
+                skip,
+                limit,
+            }),
+            stream: None,
+            pending: Vec::new().into_iter(),
+        })
     }
     /// Start a row stream on its own thread. Batches of rows travel through
     /// a channel that holds two batches, so memory stays bounded.
@@ -115,7 +144,8 @@ impl ApiReader {
     }
 }
 
-type Batch = Vec<(u32, Vec<Value>, Vec<Option<String>>)>;
+type BatchRow = (u32, Vec<Value>, Vec<Option<String>>);
+type Batch = Vec<BatchRow>;
 
 fn stream(
     source: Source,
@@ -169,11 +199,8 @@ pub(crate) struct ApiRowStream {
     modes: Modes,
 }
 
-#[pymethods]
 impl ApiRowStream {
-    /// The next batch as a list of `(index, values, formulas)` tuples, or
-    /// `None` after the last row.
-    fn next_batch<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyList>>> {
+    fn receive(&self, py: Python<'_>) -> PyResult<Option<Batch>> {
         // The lock moves into the closure: a receiver cannot cross threads by reference.
         let received = py.detach(|| {
             let guard = self.receiver.lock().ok()?;
@@ -182,29 +209,48 @@ impl ApiRowStream {
         let Some(received) = received else {
             return Ok(None);
         };
-        let batch = match received {
-            Ok(Ok(batch)) => batch,
+        match received {
+            Ok(Ok(batch)) => Ok(Some(batch)),
             Ok(Err(failure)) => {
                 self.close();
-                return Err(raise(py, failure, Phase::Open));
+                Err(raise(py, failure, Phase::Open))
             }
             Err(_) => {
                 self.close();
-                return Ok(None);
+                Ok(None)
             }
+        }
+    }
+
+    fn convert_row<'py>(
+        &self,
+        py: Python<'py>,
+        (index, values, formulas): BatchRow,
+    ) -> PyResult<(u32, Bound<'py, PyTuple>, Py<PyAny>)> {
+        let values = values
+            .iter()
+            .map(|value| to_python(py, value, self.modes))
+            .collect::<PyResult<Vec<_>>>()?;
+        let formulas = if formulas.is_empty() {
+            py.None()
+        } else {
+            PyTuple::new(py, formulas)?.into_any().unbind()
+        };
+        Ok((index, PyTuple::new(py, values)?, formulas))
+    }
+}
+
+#[pymethods]
+impl ApiRowStream {
+    /// The next batch as a list of `(index, values, formulas)` tuples, or
+    /// `None` after the last row.
+    fn next_batch<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyList>>> {
+        let Some(batch) = self.receive(py)? else {
+            return Ok(None);
         };
         let list = PyList::empty(py);
-        for (index, values, formulas) in batch {
-            let values = values
-                .iter()
-                .map(|value| to_python(py, value, self.modes))
-                .collect::<PyResult<Vec<_>>>()?;
-            let formulas = if formulas.is_empty() {
-                py.None()
-            } else {
-                PyTuple::new(py, formulas)?.into_any().unbind()
-            };
-            list.append((index, PyTuple::new(py, values)?, formulas))?;
+        for row in batch {
+            list.append(self.convert_row(py, row)?)?;
         }
         Ok(Some(list))
     }
@@ -220,6 +266,73 @@ impl ApiRowStream {
 impl Drop for ApiRowStream {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+struct RowStart {
+    sheet: String,
+    columns: Option<String>,
+    skip: u32,
+    limit: Option<u32>,
+}
+
+#[pyclass(module = "crabxl_bindings._native")]
+pub(crate) struct ApiRowIter {
+    reader: Py<ApiReader>,
+    row_type: Py<PyAny>,
+    start: Option<RowStart>,
+    stream: Option<ApiRowStream>,
+    pending: std::vec::IntoIter<BatchRow>,
+}
+
+impl ApiRowIter {
+    fn next_row<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let reader = self.reader.get();
+        if let Some(start) = self.start.take() {
+            self.stream = Some(reader.rows(
+                py,
+                start.sheet,
+                start.columns,
+                start.skip,
+                start.limit,
+                1024,
+            )?);
+        }
+        let Some(stream) = &self.stream else {
+            return Ok(None);
+        };
+        let row = if let Some(row) = self.pending.next() {
+            Some(row)
+        } else {
+            if reader.is_closed() {
+                return Err(error(py, "StateError", "The reader is closed"));
+            }
+            if let Some(batch) = stream.receive(py)? {
+                self.pending = batch.into_iter();
+            }
+            self.pending.next()
+        };
+        row.map(|row| self.row_type.bind(py).call1(stream.convert_row(py, row)?))
+            .transpose()
+    }
+}
+
+#[pymethods]
+impl ApiRowIter {
+    fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+    fn __next__<'py>(&mut self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let result = self.next_row(py);
+        if !matches!(result, Ok(Some(_))) {
+            self.close();
+        }
+        result
+    }
+    fn close(&mut self) {
+        self.start = None;
+        self.stream = None;
+        self.pending = Vec::new().into_iter();
     }
 }
 

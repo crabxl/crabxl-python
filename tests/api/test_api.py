@@ -651,6 +651,30 @@ def test_reader_streams_rows() -> None:
         xl.Reader.open(b"not a zip file")
 
 
+def test_reader_row_iterator_stops_after_errors_and_close() -> None:
+    with xl.Reader.open(sample().to_bytes()) as reader:
+        sheet = reader.worksheets[0]
+        invalid = sheet.iter_rows(limit=0)
+        with pytest.raises(xl.InvalidInputError, match="limit"):
+            next(invalid)
+        assert next(invalid, None) is None
+        stale = sheet.iter_rows()
+    with pytest.raises(xl.StateError, match="reader is closed"):
+        next(stale)
+    assert next(stale, None) is None
+
+    book = xl.Workbook()
+    book.worksheets.add("Data").extend((i,) for i in range(1025))
+    with xl.Reader.open(book.to_bytes()) as reader:
+        rows = reader.worksheets[0].iter_rows()
+        assert iter(rows) is rows
+        for i in range(1024):
+            assert next(rows).values == (i,)
+    with pytest.raises(xl.StateError, match="reader is closed"):
+        next(rows)
+    assert next(rows, None) is None
+
+
 def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
     path = os.path.join(tmp_path, "out.xlsx")
     bold = xl.Style(font=xl.Font(bold=True))
