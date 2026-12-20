@@ -942,7 +942,9 @@ class Worksheet:
         if title != self._title:
             title = self.parent._unique_title(title, exclude=self)
             if self._existing:
-                self.parent._editor.rename_sheet(self._title, title)
+                self.parent._editor.rename_sheet(
+                    self._title, title, rewrite_references=False
+                )
             else:
                 self._native.rename(title)
             self._title = title

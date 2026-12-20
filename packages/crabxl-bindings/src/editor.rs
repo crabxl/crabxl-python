@@ -407,7 +407,14 @@ impl NativeEditor {
         })?;
         Ok(NativeSheet::in_loaded(Arc::clone(book), id))
     }
-    pub(crate) fn rename_sheet(&self, py: Python<'_>, name: String, title: String) -> PyResult<()> {
+    #[pyo3(signature = (name, title, *, rewrite_references = true))]
+    pub(crate) fn rename_sheet(
+        &self,
+        py: Python<'_>,
+        name: String,
+        title: String,
+        rewrite_references: bool,
+    ) -> PyResult<()> {
         if let Some(loaded) = &self.loaded {
             let loaded = Arc::clone(loaded);
             return py.detach(move || {
@@ -416,7 +423,12 @@ impl NativeEditor {
                 let id = loaded
                     .sheet_id(&name)
                     .ok_or_else(|| PyKeyError::new_err(name.clone()))?;
-                loaded.rename_sheet(id, title).map_err(failure)
+                if rewrite_references {
+                    loaded.rename_sheet(id, title)
+                } else {
+                    loaded.rename_sheet_without_rewriting(id, title)
+                }
+                .map_err(failure)
             });
         }
         let editor = Arc::clone(&self.editor);
