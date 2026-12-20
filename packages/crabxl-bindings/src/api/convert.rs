@@ -395,8 +395,8 @@ fn write_cells(
     Ok(Ok(()))
 }
 
-/// Exact `None`, `bool`, `int`, `float` and `str` skip [`from_python`];
-/// values it would reject take it, for its errors.
+/// Exact `None`, `bool`, `int`, `float`, `str`, `date` and `datetime` skip
+/// [`from_python`]; values it would reject take it, for its errors.
 fn write_cell(
     cells: &mut crabxl::write::RowWriter<'_, '_>,
     column: usize,
@@ -424,6 +424,29 @@ fn write_cell(
         if text.len() <= 32_767 {
             return Ok(cells.text(&text));
         }
+    }
+    if let Ok(date) = value.cast_exact::<PyDateTime>()
+        && date.get_tzinfo().is_none()
+        && let Ok(date) = Temporal::datetime(
+            date.get_year(),
+            date.get_month().into(),
+            date.get_day().into(),
+            date.get_hour().into(),
+            date.get_minute().into(),
+            date.get_second().into(),
+            date.get_microsecond(),
+        )
+    {
+        return Ok(cells.temporal(&date));
+    }
+    if let Ok(date) = value.cast_exact::<PyDate>()
+        && let Ok(date) = Temporal::date(
+            date.get_year(),
+            date.get_month().into(),
+            date.get_day().into(),
+        )
+    {
+        return Ok(cells.temporal(&date));
     }
     let input = match converted.cells.get(converted.next) {
         Some((at, input)) if *at == column => input.clone(),
