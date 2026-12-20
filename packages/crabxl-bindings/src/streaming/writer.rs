@@ -521,15 +521,14 @@ impl NativeWriteBook {
             && let Ok(row) = RowIndex::new(index)
             && let Some(cells) = plain_cells(values, allowance, self.maximum_row)
         {
+            // Every plain-row decision is made; the old path would raise any error here.
             let mut state = lock(&self.state)?;
-            if let Some(writer) = state.writer.as_mut()
-                && writer.activate_sheet(id).is_ok()
-                && writer
-                    .write_row_with(row, |row| write_plain_cells(row, &cells))
-                    .is_ok()
-            {
-                return Ok(true);
-            }
+            let writer = state.writer.as_mut().ok_or_else(closed)?;
+            writer.activate_sheet(id).map_err(failure)?;
+            writer
+                .write_row_with(row, |row| write_plain_cells(row, &cells))
+                .map_err(failure)?;
+            return Ok(true);
         }
         let Some((values, charged)) = plain_row(values)? else {
             return Ok(false);

@@ -1,5 +1,8 @@
 """Native conversion of plain appended rows matches the Python conversion."""
 
+import subprocess
+import sys
+import textwrap
 from datetime import date, datetime, time, timedelta, timezone
 
 import crabxl_openpyxl as crabxl
@@ -111,3 +114,29 @@ def test_write_only_plain_row_over_its_allowance_raises_and_keeps_its_row(tmp_pa
     # The rejected row leaves its index free for the next row.
     assert list(loaded.values) == [(1,), (2.5,), (3,)]
     assert loaded["A2"].number_format == "0.00"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs RLIMIT_FSIZE")
+def test_write_only_plain_rows_keep_spool_errors(tmp_path):
+    script = textwrap.dedent(
+        f"""
+        import os, resource, signal
+        import crabxl_openpyxl as crabxl
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        book = crabxl.Workbook(write_only=True)
+        sheet = book.create_sheet("Data")
+        resource.setrlimit(resource.RLIMIT_FSIZE, (8192, resource.RLIM_INFINITY))
+        text = os.urandom(16383).hex()
+        try:
+            for _ in range(200):
+                sheet.append([text] * 10)
+            book.save({str(tmp_path / "out.xlsx")!r})
+        except Exception as error:
+            print(type(error).__name__, error)
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    # The spool's own I/O error, not a later "Writer is aborted or failed".
+    assert result.stdout.startswith("OSError Cannot spool worksheet row")
