@@ -519,21 +519,13 @@ impl NativeWriteBook {
         if (values.is_exact_instance_of::<PyList>() || values.is_exact_instance_of::<PyTuple>())
             && values.len()? <= 16_384
             && let Ok(row) = RowIndex::new(index)
+            && let Some(cells) = plain_cells(values, allowance, self.maximum_row)
         {
             let mut state = lock(&self.state)?;
             if let Some(writer) = state.writer.as_mut()
                 && writer.activate_sheet(id).is_ok()
                 && writer
-                    .write_row_with(row, |cells| {
-                        if write_plain_row(cells, values, allowance, self.maximum_row) {
-                            Ok(())
-                        } else {
-                            Err(crabxl_core::Error::new(
-                                crabxl_core::ErrorKind::InvalidData,
-                                "The row takes the checked path",
-                            ))
-                        }
-                    })
+                    .write_row_with(row, |row| write_plain_cells(row, &cells))
                     .is_ok()
             {
                 return Ok(true);

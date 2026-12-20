@@ -437,78 +437,104 @@ pub(crate) fn plain_row(row: &Bound<'_, PyAny>) -> PyResult<Option<(Vec<CellValu
     }
     Ok(Some((values, bytes)))
 }
-/// Write a plain list or tuple straight into `cells`, charging it like
-/// [`plain_row`]. Return false when the row needs [`plain_row`] to decide:
-/// an unsupported value, a conversion error, or a row near its limits.
-pub(crate) fn write_plain_row(
-    cells: &mut crabxl_xlsx::RowCells<'_>,
+/// A plain value read ahead of encoding, so no Python code runs while the
+/// writer is locked.
+pub(crate) enum PlainCell {
+    Blank,
+    Boolean(bool),
+    Integer(i64),
+    Number(f64),
+    Text(pyo3::pybacked::PyBackedStr),
+    Date(ExcelDateTime),
+    Value(CellValue),
+}
+/// Read a plain list or tuple, charging it like [`plain_row`]. Return `None`
+/// when the row needs [`plain_row`] to decide: an unsupported value, a
+/// conversion error, or a row near its limits.
+pub(crate) fn plain_cells(
     row: &Bound<'_, PyAny>,
     allowance: usize,
     maximum_row: usize,
-) -> bool {
-    let (Ok(len), Ok(items)) = (row.len(), row.try_iter()) else {
-        return false;
-    };
+) -> Option<Vec<PlainCell>> {
+    let len = row.len().ok()?;
+    let mut cells = Vec::with_capacity(len);
     let mut charged = 0usize;
     let mut bytes = len.saturating_mul(size_of::<Cell>());
-    for item in items {
-        let Some((payload, heap)) = item.ok().and_then(|value| write_plain_value(cells, &value))
-        else {
-            return false;
-        };
+    for item in row.try_iter().ok()? {
+        let (cell, payload, heap) = plain_cell(&item.ok()?)?;
         charged = charged.saturating_add(128 + payload);
         bytes = bytes.saturating_add(heap);
         if charged > allowance || bytes > maximum_row {
-            return false;
+            return None;
+        }
+        cells.push(cell);
+    }
+    Some(cells)
+}
+/// Encode cells read by [`plain_cells`].
+pub(crate) fn write_plain_cells(
+    row: &mut crabxl_xlsx::RowCells<'_>,
+    cells: &[PlainCell],
+) -> crabxl_core::Result<()> {
+    for cell in cells {
+        match cell {
+            PlainCell::Blank => row.blank()?,
+            PlainCell::Boolean(value) => row.boolean(*value)?,
+            PlainCell::Integer(value) => row.integer(*value)?,
+            PlainCell::Number(value) => row.number(*value)?,
+            PlainCell::Text(value) => row.text(value)?,
+            PlainCell::Date(value) => row.date(value, StyleId::new(0))?,
+            PlainCell::Value(value) => row.value(value, StyleId::new(0))?,
         }
     }
-    true
+    Ok(())
 }
-/// Write one value and return its charged payload and an upper bound of the
-/// heap bytes [`plain_value`] would retain for it.
-fn write_plain_value(
-    cells: &mut crabxl_xlsx::RowCells<'_>,
-    value: &Bound<'_, PyAny>,
-) -> Option<(usize, usize)> {
+/// Read one value with its charged payload and an upper bound of the heap
+/// bytes [`plain_value`] would retain for it.
+fn plain_cell(value: &Bound<'_, PyAny>) -> Option<(PlainCell, usize, usize)> {
     use pyo3::types::{
         PyBool, PyDate, PyDateAccess, PyDateTime, PyFloat, PyInt, PyString, PyTimeAccess,
         PyTzInfoAccess,
     };
     if value.is_none() {
-        cells.blank().ok()?;
-        return Some((0, 0));
+        return Some((PlainCell::Blank, 0, 0));
     }
     if value.is_exact_instance_of::<PyBool>() {
-        cells.boolean(value.is_truthy().ok()?).ok()?;
-        return Some((0, 0));
+        return Some((PlainCell::Boolean(value.is_truthy().ok()?), 0, 0));
     }
     if value.is_exact_instance_of::<PyInt>() {
         let number = value.extract::<i64>().ok()?;
-        cells.integer(number).ok()?;
         let digits = number
             .unsigned_abs()
             .checked_ilog10()
             .map_or(1, |d| d as usize + 1);
-        return Some((digits + usize::from(number < 0), 0));
+        return Some((
+            PlainCell::Integer(number),
+            digits + usize::from(number < 0),
+            0,
+        ));
     }
     if value.is_exact_instance_of::<PyFloat>() {
         let number = value
             .extract::<f64>()
             .ok()
             .filter(|number| number.is_finite())?;
-        cells.number(number).ok()?;
-        return Some((0, 0));
+        return Some((PlainCell::Number(number), 0, 0));
     }
-    if let Ok(text) = value.cast_exact::<PyString>() {
-        let text = text.to_cow().ok()?;
+    if value.is_exact_instance_of::<PyString>() {
+        let text = value.extract::<pyo3::pybacked::PyBackedStr>().ok()?;
         if text.len() <= 32_767
             && !text.starts_with(['=', '#'])
             && !text
                 .bytes()
                 .any(|b| b < 32 && !matches!(b, b'\t' | b'\n' | b'\r'))
         {
-            cells.text(&text).ok()?;
-            return Some((text.len(), size_of::<crabxl_core::CellText>() + text.len()));
+            let len = text.len();
+            return Some((
+                PlainCell::Text(text),
+                len,
+                size_of::<crabxl_core::CellText>() + len,
+            ));
         }
     } else if let Ok(date) = value.cast_exact::<PyDateTime>() {
         if date.get_tzinfo().is_some() {
@@ -524,8 +550,11 @@ fn write_plain_value(
             date.get_microsecond(),
         )
         .ok()?;
-        cells.date(&date, StyleId::new(0)).ok()?;
-        return Some((64 + 32 * 7, size_of::<ExcelDateTime>()));
+        return Some((
+            PlainCell::Date(date),
+            64 + 32 * 7,
+            size_of::<ExcelDateTime>(),
+        ));
     } else if let Ok(date) = value.cast_exact::<PyDate>() {
         let date = ExcelDateTime::from_ymd(
             date.get_year(),
@@ -533,12 +562,15 @@ fn write_plain_value(
             date.get_day().into(),
         )
         .ok()?;
-        cells.date(&date, StyleId::new(0)).ok()?;
-        return Some((64 + 32 * 3, size_of::<ExcelDateTime>()));
+        return Some((
+            PlainCell::Date(date),
+            64 + 32 * 3,
+            size_of::<ExcelDateTime>(),
+        ));
     }
     let (value, payload) = plain_value(value).ok()??;
-    cells.value(&value, StyleId::new(0)).ok()?;
-    Some((payload, value.heap_bytes()))
+    let heap = value.heap_bytes();
+    Some((PlainCell::Value(value), payload, heap))
 }
 fn plain_value(value: &Bound<'_, PyAny>) -> PyResult<Option<(CellValue, usize)>> {
     use pyo3::types::{
