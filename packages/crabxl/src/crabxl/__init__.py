@@ -14,6 +14,30 @@ from importlib import import_module as _import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from . import (
+        _features as _features,
+    )
+    from . import (
+        _values as _values,
+    )
+    from . import (
+        _views as _views,
+    )
+    from . import (
+        errors as errors,
+    )
+    from . import (
+        read as read,
+    )
+    from . import (
+        styles as styles,
+    )
+    from . import (
+        workbook as workbook,
+    )
+    from . import (
+        write as write,
+    )
     from ._features import (
         CalcStats,
         Chart,
@@ -196,17 +220,31 @@ _EXPORTS = {
 }
 
 
+_SUBMODULES = {
+    "_features",
+    "_values",
+    "_views",
+    "errors",
+    "read",
+    "styles",
+    "workbook",
+    "write",
+}
+
+
 def __getattr__(name: str) -> object:
-    module = _EXPORTS.get(name)
-    if module is None:
+    if name in _SUBMODULES:
+        value = _import_module(f".{name}", __name__)
+    elif (module := _EXPORTS.get(name)) is not None:
+        value = getattr(_import_module(module, __name__), name)
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(_import_module(module, __name__), name)
     globals()[name] = value
     return value
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(__all__))
+    return sorted(set(globals()) | set(__all__) | _SUBMODULES)
 
 
 __version__ = "0.6.0"

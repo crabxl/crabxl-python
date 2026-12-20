@@ -1,6 +1,40 @@
 import subprocess
 import sys
 
+import pytest
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["_features", "_values", "_views", "errors", "read", "styles", "workbook", "write"],
+)
+def test_previously_eager_submodules_load_on_demand(name: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from types import ModuleType
+import crabxl
+
+name = sys.argv[1]
+qualified = f'crabxl.{name}'
+assert name in dir(crabxl)
+assert name not in crabxl.__all__
+assert qualified not in sys.modules
+if name == 'styles':
+    assert crabxl.styles.Font(bold=True).bold
+module = getattr(crabxl, name)
+assert isinstance(module, ModuleType)
+assert module.__name__ == qualified
+assert module is vars(crabxl)[name] is sys.modules[qualified]
+""",
+            name,
+        ],
+        check=True,
+    )
+
 
 def test_public_exports_load_on_demand() -> None:
     subprocess.run(
