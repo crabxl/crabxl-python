@@ -461,10 +461,12 @@ fn plain_value(value: &Bound<'_, PyAny>) -> PyResult<Option<(CellValue, usize)>>
         let owned = value.cast::<PyString>()?.to_cow()?;
         let text = &owned[..];
         // Longer text takes the Python path, which raises the cell-limit error.
-        if text.chars().nth(32_767).is_some()
+        // A character takes at least one byte; Python knows the character
+        // count. Control characters are single ASCII bytes.
+        if (text.len() > 32_767 && value.len()? > 32_767)
             || text
-                .chars()
-                .any(|c| (c as u32) < 32 && !matches!(c, '\t' | '\n' | '\r'))
+                .bytes()
+                .any(|b| b < 32 && !matches!(b, b'\t' | b'\n' | b'\r'))
         {
             return Ok(None);
         }

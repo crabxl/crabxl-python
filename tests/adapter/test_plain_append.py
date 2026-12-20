@@ -82,3 +82,13 @@ def test_loaded_sheet_appends_without_loading_and_reads_back(tmp_path):
     assert values[1][1] == "changed"
     assert values[5] == [5, "row 5", datetime(2024, 1, 2)]
     assert values[6] == [6, None, None]
+
+
+@pytest.mark.parametrize("write_only", [False, True])
+def test_plain_rows_count_characters_not_bytes(tmp_path, write_only):
+    text = "é" * 32767
+    assert _saved(tmp_path, "wide", write_only, [[text]]) == [[(text, "General", "s")]]
+    book = crabxl.Workbook(write_only=write_only)
+    sheet = book.create_sheet("Data") if write_only else book.active
+    with pytest.raises(ValueError, match="32,767"):
+        sheet.append([text + "é"])

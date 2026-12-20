@@ -229,7 +229,8 @@ pub(crate) fn from_python(value: &Bound<'_, PyAny>) -> PyResult<crabxl::CellInpu
     }
     if value.is_instance_of::<PyString>() {
         let text = value.cast::<PyString>()?.to_cow()?;
-        if text.chars().nth(32_767).is_some() {
+        // A character takes at least one byte; Python knows the character count.
+        if text.len() > 32_767 && value.len()? > 32_767 {
             return Err(invalid("A cell holds at most 32,767 characters".into()));
         }
         return Ok(crabxl::CellInput::Value(Value::from(&*text)));
@@ -349,6 +350,16 @@ pub(crate) fn row_from_python(row: &Bound<'_, PyAny>) -> PyResult<Vec<crabxl::Ce
             "InvalidInputError",
             "A row is a sequence of values, not a string",
         ));
+    }
+    if let Ok(tuple) = row.cast_exact::<PyTuple>() {
+        return tuple.iter().map(|value| from_python(&value)).collect();
+    }
+    if let Ok(list) = row.cast_exact::<PyList>() {
+        let mut cells = Vec::with_capacity(list.len());
+        for value in list.iter() {
+            cells.push(from_python(&value)?);
+        }
+        return Ok(cells);
     }
     row.try_iter()?.map(|value| from_python(&value?)).collect()
 }

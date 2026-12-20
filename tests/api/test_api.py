@@ -733,6 +733,19 @@ def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
             sheet.freeze_panes = "A2"
 
 
+def test_text_limit_counts_characters() -> None:
+    text = "é" * 32767
+    with xl.Workbook() as book:
+        sheet = book.worksheets.add("S")
+        sheet.append([text])
+        assert sheet["A1"].value == text
+        with pytest.raises(xl.InvalidInputError, match="32,767"):
+            sheet.append([text + "é"])
+    with pytest.raises(xl.InvalidInputError, match="32,767"):
+        with xl.Writer.create(io.BytesIO()) as writer:
+            writer.worksheets.add("S").append((text + "é",))
+
+
 def test_writer_round_trips_worksheet_rules() -> None:
     validations = [
         dataclasses.replace(
