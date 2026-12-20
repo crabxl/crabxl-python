@@ -305,6 +305,34 @@ fn encode_raw(py: Python<'_>, value: &CellValue) -> PyResult<EncodedValue> {
     Ok((kind, object))
 }
 
+pub(crate) fn encode_plain_read_cell(
+    py: Python<'_>,
+    value: &CellValue,
+) -> PyResult<Option<EncodedValue>> {
+    match value.unannotated() {
+        CellValue::Empty
+        | CellValue::Number(_)
+        | CellValue::Integer(_)
+        | CellValue::Decimal(_)
+        | CellValue::Boolean(_)
+        | CellValue::Text(_)
+        | CellValue::Error(_) => {}
+        CellValue::Formula(formula)
+            if !matches!(
+                formula.formula_type(),
+                FormulaType::Array | FormulaType::DataTable
+            ) => {}
+        _ => return Ok(None),
+    }
+    let (kind, object) = encode_raw(py, value)?;
+    Ok(Some((
+        value
+            .storage_type()
+            .map_or(kind, |storage| storage.as_str()),
+        object,
+    )))
+}
+
 /// One cell value as `_decode(encode(value))` returns it. Common types are
 /// built here; the rare ones go through the Python decoder.
 pub(crate) fn read_value<'py>(

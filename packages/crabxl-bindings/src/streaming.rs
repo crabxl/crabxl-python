@@ -1,6 +1,7 @@
 //! Bounded optimized-mode handles; all spreadsheet codecs remain in CrabXL.
 use super::*;
 use crate::engine::RowBatch;
+use pyo3::types::PyTuple;
 mod writer;
 use std::{
     io::{self, Read, Seek, SeekFrom},
@@ -113,8 +114,6 @@ impl ReadState {
         }
     }
 }
-type DenseRow = (u32, Vec<EncodedValue>, Vec<Option<u32>>);
-
 #[pyclass(weakref)]
 pub(crate) struct NativeReadStream {
     state: Arc<Mutex<ReadState>>,
@@ -263,39 +262,58 @@ impl NativeReadStream {
         }
         Ok(rows)
     }
-    fn next_row(&self, py: Python<'_>, include_styles: bool) -> PyResult<Option<DenseRow>> {
+    fn _adapter_cell_row<'py>(
+        &self,
+        py: Python<'py>,
+        sheet: &Bound<'py, PyAny>,
+        cell_type: &Bound<'py, PyAny>,
+        empty_cell: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<(u32, usize, Bound<'py, PyAny>)>> {
         let Some(row) = self.fetch(py)? else {
             return Ok(None);
         };
         let end = self
             .last_column
             .or_else(|| row.cells.last().map(|cell| cell.address.column.get()));
-        let mut values = Vec::new();
-        let mut styles = Vec::new();
+        let mut objects = Vec::new();
+        let index = row.index.get();
         if let Some(end) = end.filter(|end| *end >= self.first_column) {
-            values.reserve((end - self.first_column + 1) as usize);
-            if include_styles {
-                styles.reserve(values.capacity());
-            }
+            let width = (end - self.first_column + 1) as usize;
+            objects.reserve_exact(width);
             let mut cells = row.cells.iter().peekable();
             for column in self.first_column..=end {
-                let cell = cells
-                    .peek()
-                    .filter(|cell| cell.address.column.get() == column)
-                    .copied();
-                values.push(encode(
-                    py,
-                    cell.map_or(&CellValue::Empty, |cell| &cell.value),
-                )?);
-                if include_styles {
-                    styles.push(cell.map(|cell| cell.style.get()));
-                }
-                if cell.is_some() {
-                    cells.next();
-                }
+                let Some(cell) = cells.next_if(|cell| cell.address.column.get() == column) else {
+                    objects.push(empty_cell.clone());
+                    continue;
+                };
+                let style = cell.style.get();
+                let object = if let Some((kind, value)) = encode_plain_read_cell(py, &cell.value)? {
+                    cell_type.call1((sheet, index + 1, column + 1, value, kind, style))?
+                } else {
+                    let tagged = encode(py, &cell.value)?;
+                    match cell_type.call_method1(
+                        "_from_native",
+                        (sheet, index + 1, column + 1, tagged, style),
+                    ) {
+                        Ok(object) => object,
+                        // Yield missing rows before raising a decode error.
+                        Err(error) => {
+                            return Ok(Some((
+                                index,
+                                width,
+                                error.into_value(py).into_bound(py).into_any(),
+                            )));
+                        }
+                    }
+                };
+                objects.push(object);
             }
         }
-        Ok(Some((row.index.get(), values, styles)))
+        Ok(Some((
+            index,
+            objects.len(),
+            PyTuple::new(py, objects)?.into_any(),
+        )))
     }
     fn close(&self, py: Python<'_>) -> PyResult<()> {
         let state = Arc::clone(&self.state);

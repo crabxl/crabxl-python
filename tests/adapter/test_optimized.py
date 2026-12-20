@@ -1,13 +1,16 @@
 """Public optimized-mode parity and deterministic resource ownership checks."""
 
 import os
+import sys
 import zipfile
 from datetime import date, datetime, time, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import crabxl_openpyxl as crabxl
 import openpyxl
 import pytest
+from crabxl_openpyxl.cell.read_only import EMPTY_CELL, ReadOnlyCell
 
 
 @pytest.fixture(params=[openpyxl, crabxl], ids=["openpyxl", "crabxl"])
@@ -642,3 +645,88 @@ def test_read_only_values_preserve_structured_formula_objects(tmp_path, engine):
     assert cell.data_type == "f"
     assert vars(cell.value) == vars(row[0])
     book.close()
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["worksheet", "projection"])
+def test_read_only_cell_row_projects_sparse_styled_and_special_cells(tmp_path, native):
+    path = tmp_path / "projected-cells.xlsx"
+    source = openpyxl.Workbook()
+    source.active["B3"] = 12.25
+    source.active["B3"].number_format = "0.000"
+    source.active["D3"] = "µ"
+    source.active["E3"] = True
+    source.active["F3"] = "#DIV/0!"
+    source.active["G3"] = datetime(2025, 3, 4, 5, 6, 7)
+    source.active["H3"] = openpyxl.worksheet.formula.ArrayFormula("H3:H4", "=SUM(B3)")
+    source.active["I3"] = "=B3*2"
+    source.save(path)
+    source.close()
+    book = crabxl.load_workbook(path, read_only=True)
+    sheet = book.active
+    try:
+        if native:
+            stream = book._reader.stream(sheet.title, False, 1, 2, 1, 9)
+            try:
+                index, width, row = stream._adapter_cell_row(
+                    sheet, ReadOnlyCell, EMPTY_CELL
+                )
+                assert index == 2
+                assert width == 9
+                assert stream._adapter_cell_row(sheet, ReadOnlyCell, EMPTY_CELL) is None
+            finally:
+                stream.close()
+        else:
+            missing, row = sheet.iter_rows(min_row=2, max_row=3, min_col=2, max_col=10)
+            assert missing == (EMPTY_CELL,) * 9
+        assert type(row) is tuple
+        assert row[1] is row[-1] is EMPTY_CELL
+        assert [
+            (cell.coordinate, cell.data_type, cell.value)
+            for cell in (*row[:1], *row[2:6], row[7])
+        ] == [
+            ("B3", "n", 12.25),
+            ("D3", "s", "µ"),
+            ("E3", "b", True),
+            ("F3", "e", "#DIV/0!"),
+            ("G3", "d", datetime(2025, 3, 4, 5, 6, 7)),
+            ("I3", "f", "=B3*2"),
+        ]
+        assert all(
+            type(cell) is ReadOnlyCell and cell.parent is sheet
+            for cell in row
+            if cell is not EMPTY_CELL
+        )
+        assert row[0].has_style and row[0].number_format == "0.000"
+        assert row[6].data_type == "f"
+        assert vars(row[6].value) == {"ref": "H3:H4", "text": "=SUM(B3)"}
+    finally:
+        book.close()
+
+
+def test_read_only_cell_decode_error_follows_sparse_gap():
+    if not hasattr(sys, "set_int_max_str_digits"):
+        pytest.skip("requires Python's integer string conversion limit")
+    source = BytesIO()
+    original = openpyxl.Workbook()
+    original.active["A2"] = 98765
+    original.save(source)
+    original.close()
+    modified = BytesIO()
+    with zipfile.ZipFile(source) as archive, zipfile.ZipFile(modified, "w") as output:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>98765</v>", b"<v>" + b"9" * 700 + b"</v>")
+            output.writestr(name, data)
+
+    previous_limit = sys.get_int_max_str_digits()
+    book = crabxl.load_workbook(modified, read_only=True)
+    try:
+        sys.set_int_max_str_digits(640)
+        rows = book.active.iter_rows()
+        assert next(rows) == (EMPTY_CELL,)
+        with pytest.raises(ValueError, match="integer string conversion"):
+            next(rows)
+    finally:
+        sys.set_int_max_str_digits(previous_limit)
+        book.close()
