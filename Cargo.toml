@@ -6,7 +6,7 @@ resolver = "3"
 lto = "thin"
 
 [patch.crates-io]
-crabxl = { git = "https://github.com/crabxl/crabxl", rev = "ccc4267bce73c471a5c383bcd477460198b886cc" }
-crabxl-core = { git = "https://github.com/crabxl/crabxl", rev = "ccc4267bce73c471a5c383bcd477460198b886cc" }
-crabxl-xlsx = { git = "https://github.com/crabxl/crabxl", rev = "ccc4267bce73c471a5c383bcd477460198b886cc" }
-crabxl-calc = { git = "https://github.com/crabxl/crabxl", rev = "ccc4267bce73c471a5c383bcd477460198b886cc" }
+crabxl = { git = "https://github.com/crabxl/crabxl", rev = "cc87aedc879624a0d94cf8c1d9f7812f25a4d360" }
+crabxl-core = { git = "https://github.com/crabxl/crabxl", rev = "cc87aedc879624a0d94cf8c1d9f7812f25a4d360" }
+crabxl-xlsx = { git = "https://github.com/crabxl/crabxl", rev = "cc87aedc879624a0d94cf8c1d9f7812f25a4d360" }
+crabxl-calc = { git = "https://github.com/crabxl/crabxl", rev = "cc87aedc879624a0d94cf8c1d9f7812f25a4d360" }
