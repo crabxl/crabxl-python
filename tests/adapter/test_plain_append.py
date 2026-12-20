@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 
 import crabxl_openpyxl as crabxl
 import pytest
+from crabxl_openpyxl.cell import WriteOnlyCell
 from crabxl_openpyxl.utils.exceptions import IllegalCharacterError
 
 ROW = [
@@ -92,3 +93,21 @@ def test_plain_rows_count_characters_not_bytes(tmp_path, write_only):
     sheet = book.create_sheet("Data") if write_only else book.active
     with pytest.raises(ValueError, match="32,767"):
         sheet.append([text + "é"])
+
+
+def test_write_only_plain_row_over_its_allowance_raises_and_keeps_its_row(tmp_path):
+    book = crabxl.Workbook(write_only=True, max_memory_bytes=65536)
+    sheet = book.create_sheet("Data")
+    sheet.append([1])
+    with pytest.raises(MemoryError):
+        sheet.append(["x" * 32767] * 3)
+    cell = WriteOnlyCell(sheet, value=2.5)
+    cell.number_format = "0.00"
+    sheet.append([cell])
+    sheet.append([3])
+    path = tmp_path / "allowance.xlsx"
+    book.save(path)
+    loaded = crabxl.load_workbook(path).worksheets[0]
+    # The rejected row leaves its index free for the next row.
+    assert list(loaded.values) == [(1,), (2.5,), (3,)]
+    assert loaded["A2"].number_format == "0.00"

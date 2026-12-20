@@ -437,6 +437,109 @@ pub(crate) fn plain_row(row: &Bound<'_, PyAny>) -> PyResult<Option<(Vec<CellValu
     }
     Ok(Some((values, bytes)))
 }
+/// Write a plain list or tuple straight into `cells`, charging it like
+/// [`plain_row`]. Return false when the row needs [`plain_row`] to decide:
+/// an unsupported value, a conversion error, or a row near its limits.
+pub(crate) fn write_plain_row(
+    cells: &mut crabxl_xlsx::RowCells<'_>,
+    row: &Bound<'_, PyAny>,
+    allowance: usize,
+    maximum_row: usize,
+) -> bool {
+    let (Ok(len), Ok(items)) = (row.len(), row.try_iter()) else {
+        return false;
+    };
+    let mut charged = 0usize;
+    let mut bytes = len.saturating_mul(size_of::<Cell>());
+    for item in items {
+        let Some((payload, heap)) = item.ok().and_then(|value| write_plain_value(cells, &value))
+        else {
+            return false;
+        };
+        charged = charged.saturating_add(128 + payload);
+        bytes = bytes.saturating_add(heap);
+        if charged > allowance || bytes > maximum_row {
+            return false;
+        }
+    }
+    true
+}
+/// Write one value and return its charged payload and an upper bound of the
+/// heap bytes [`plain_value`] would retain for it.
+fn write_plain_value(
+    cells: &mut crabxl_xlsx::RowCells<'_>,
+    value: &Bound<'_, PyAny>,
+) -> Option<(usize, usize)> {
+    use pyo3::types::{
+        PyBool, PyDate, PyDateAccess, PyDateTime, PyFloat, PyInt, PyString, PyTimeAccess,
+        PyTzInfoAccess,
+    };
+    if value.is_none() {
+        cells.blank().ok()?;
+        return Some((0, 0));
+    }
+    if value.is_exact_instance_of::<PyBool>() {
+        cells.boolean(value.is_truthy().ok()?).ok()?;
+        return Some((0, 0));
+    }
+    if value.is_exact_instance_of::<PyInt>() {
+        let number = value.extract::<i64>().ok()?;
+        cells.integer(number).ok()?;
+        let digits = number
+            .unsigned_abs()
+            .checked_ilog10()
+            .map_or(1, |d| d as usize + 1);
+        return Some((digits + usize::from(number < 0), 0));
+    }
+    if value.is_exact_instance_of::<PyFloat>() {
+        let number = value
+            .extract::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())?;
+        cells.number(number).ok()?;
+        return Some((0, 0));
+    }
+    if let Ok(text) = value.cast_exact::<PyString>() {
+        let text = text.to_cow().ok()?;
+        if text.len() <= 32_767
+            && !text.starts_with(['=', '#'])
+            && !text
+                .bytes()
+                .any(|b| b < 32 && !matches!(b, b'\t' | b'\n' | b'\r'))
+        {
+            cells.text(&text).ok()?;
+            return Some((text.len(), size_of::<crabxl_core::CellText>() + text.len()));
+        }
+    } else if let Ok(date) = value.cast_exact::<PyDateTime>() {
+        if date.get_tzinfo().is_some() {
+            return None;
+        }
+        let date = ExcelDateTime::from_ymd_hms_micro(
+            date.get_year(),
+            date.get_month().into(),
+            date.get_day().into(),
+            date.get_hour().into(),
+            date.get_minute().into(),
+            date.get_second().into(),
+            date.get_microsecond(),
+        )
+        .ok()?;
+        cells.date(&date, StyleId::new(0)).ok()?;
+        return Some((64 + 32 * 7, size_of::<ExcelDateTime>()));
+    } else if let Ok(date) = value.cast_exact::<PyDate>() {
+        let date = ExcelDateTime::from_ymd(
+            date.get_year(),
+            date.get_month().into(),
+            date.get_day().into(),
+        )
+        .ok()?;
+        cells.date(&date, StyleId::new(0)).ok()?;
+        return Some((64 + 32 * 3, size_of::<ExcelDateTime>()));
+    }
+    let (value, payload) = plain_value(value).ok()??;
+    cells.value(&value, StyleId::new(0)).ok()?;
+    Some((payload, value.heap_bytes()))
+}
 fn plain_value(value: &Bound<'_, PyAny>) -> PyResult<Option<(CellValue, usize)>> {
     use pyo3::types::{
         PyBool, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyFloat, PyInt, PyString,
