@@ -265,6 +265,25 @@ def test_values_keep_their_types() -> None:
     assert serial["F1"].value == 46351.0
 
 
+@pytest.mark.parametrize("numbers", ["float", "exact"])
+def test_numeric_conversions_in_streaming_reader(numbers: xl.Numbers) -> None:
+    book = xl.Workbook()
+    values = (-(2**63), 2**63 - 1, 2**63 + 1, -(2**80), Decimal("42.00"), 0.25)
+    book.worksheets.add("Numbers").append(values)
+    with xl.Reader.open(book.to_bytes(), numbers=numbers) as reader:
+        (row,) = reader.worksheets[0].iter_rows()
+    assert row.values[:4] == values[:4]
+    assert all(type(value) is int for value in row.values[:4])
+    if numbers == "exact":
+        assert str(row.values[4]) == "42.00"
+        assert row.values[5] == Decimal("0.25")
+        assert all(type(value) is Decimal for value in row.values[4:])
+    else:
+        assert row.values[4:] == (42, 0.25)
+        assert type(row.values[4]) is int
+        assert type(row.values[5]) is float
+
+
 def test_invalid_values_raise_before_writing() -> None:
     sheet = xl.Workbook().worksheets.add("S")
     for bad in (
