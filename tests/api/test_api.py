@@ -5,8 +5,10 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import io
+import math
 import os
 import stat
+import zipfile
 from decimal import Decimal
 from typing import assert_type
 
@@ -279,9 +281,30 @@ def test_numeric_conversions_in_streaming_reader(numbers: xl.Numbers) -> None:
         assert row.values[5] == Decimal("0.25")
         assert all(type(value) is Decimal for value in row.values[4:])
     else:
-        assert row.values[4:] == (42, 0.25)
-        assert type(row.values[4]) is int
-        assert type(row.values[5]) is float
+        assert row.values[4:] == (42.0, 0.25)
+        assert all(type(value) is float for value in row.values[4:])
+
+
+def test_reader_preserves_whole_float_and_signed_zero() -> None:
+    original = io.BytesIO()
+    book = openpyxl.Workbook()
+    book.active.append((1, 2, 42))
+    book.save(original)
+    patched = io.BytesIO()
+    with zipfile.ZipFile(original) as source, zipfile.ZipFile(patched, "w") as target:
+        for item in source.infolist():
+            data = source.read(item)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"<v>1</v>", b"<v>42.0</v>").replace(
+                    b"<v>2</v>", b"<v>-0.0</v>"
+                )
+            target.writestr(item, data)
+    with xl.Reader.open(patched.getvalue()) as reader:
+        (row,) = reader.worksheets[0].iter_rows()
+    whole, zero, integer = row.values
+    assert type(whole) is float and whole == 42.0
+    assert type(zero) is float and zero == 0.0 and math.copysign(1.0, zero) == -1.0
+    assert type(integer) is int and integer == 42
 
 
 def test_invalid_values_raise_before_writing() -> None:

@@ -120,14 +120,8 @@ pub(crate) fn to_python(py: Python<'_>, value: &Value, modes: Modes) -> PyResult
 }
 
 fn number_to_python(py: Python<'_>, number: &Number, modes: Modes) -> PyResult<Py<PyAny>> {
-    let integer = number.to_i64();
-    if !modes.exact_numbers
-        && let Some(value) = integer
-    {
-        return value.into_py_any(py);
-    }
     if let Some(text) = number.to_integer_string() {
-        return match integer {
+        return match number.to_i64() {
             Some(value) => value.into_py_any(py),
             None => Ok(py.get_type::<PyInt>().call1((text,))?.unbind()),
         };
