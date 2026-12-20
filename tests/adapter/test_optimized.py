@@ -647,8 +647,10 @@ def test_read_only_values_preserve_structured_formula_objects(tmp_path, engine):
     book.close()
 
 
-@pytest.mark.parametrize("native", [False, True], ids=["worksheet", "projection"])
-def test_read_only_cell_row_projects_sparse_styled_and_special_cells(tmp_path, native):
+@pytest.mark.parametrize("mode", ["worksheet", "projection", "old-binding"])
+def test_read_only_cell_row_projects_sparse_styled_and_special_cells(
+    tmp_path, monkeypatch, mode
+):
     path = tmp_path / "projected-cells.xlsx"
     source = openpyxl.Workbook()
     source.active["B3"] = 12.25
@@ -664,7 +666,13 @@ def test_read_only_cell_row_projects_sparse_styled_and_special_cells(tmp_path, n
     book = crabxl.load_workbook(path, read_only=True)
     sheet = book.active
     try:
-        if native:
+        if mode == "old-binding":
+            stream = book._reader.stream(sheet.title, False, 0, 0, 0, 0)
+            try:
+                monkeypatch.delattr(type(stream), "_adapter_cell_row", raising=False)
+            finally:
+                stream.close()
+        if mode == "projection":
             stream = book._reader.stream(sheet.title, False, 1, 2, 1, 9)
             try:
                 index, width, row = stream._adapter_cell_row(
@@ -699,6 +707,25 @@ def test_read_only_cell_row_projects_sparse_styled_and_special_cells(tmp_path, n
         assert row[0].has_style and row[0].number_format == "0.000"
         assert row[6].data_type == "f"
         assert vars(row[6].value) == {"ref": "H3:H4", "text": "=SUM(B3)"}
+    finally:
+        book.close()
+
+
+def test_read_only_stream_keeps_legacy_tagged_rows(tmp_path):
+    path = tmp_path / "legacy-rows.xlsx"
+    source(path)
+    book = crabxl.load_workbook(path, read_only=True)
+    try:
+        stream = book._reader.stream(book.active.title, False, 0, 0, 0, 2)
+        try:
+            assert stream.next_row(True) == (
+                0,
+                [("n", 1), ("n", None), ("f", "=A1+1")],
+                [0, None, 0],
+            )
+            assert stream.next_row(True) is None
+        finally:
+            stream.close()
     finally:
         book.close()
 

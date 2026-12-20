@@ -114,6 +114,8 @@ impl ReadState {
         }
     }
 }
+type DenseRow = (u32, Vec<EncodedValue>, Vec<Option<u32>>);
+
 #[pyclass(weakref)]
 pub(crate) struct NativeReadStream {
     state: Arc<Mutex<ReadState>>,
@@ -314,6 +316,34 @@ impl NativeReadStream {
             objects.len(),
             PyTuple::new(py, objects)?.into_any(),
         )))
+    }
+    fn next_row(&self, py: Python<'_>, include_styles: bool) -> PyResult<Option<DenseRow>> {
+        let Some(row) = self.fetch(py)? else {
+            return Ok(None);
+        };
+        let end = self
+            .last_column
+            .or_else(|| row.cells.last().map(|cell| cell.address.column.get()));
+        let mut values = Vec::new();
+        let mut styles = Vec::new();
+        if let Some(end) = end.filter(|end| *end >= self.first_column) {
+            values.reserve((end - self.first_column + 1) as usize);
+            if include_styles {
+                styles.reserve(values.capacity());
+            }
+            let mut cells = row.cells.iter().peekable();
+            for column in self.first_column..=end {
+                let cell = cells.next_if(|cell| cell.address.column.get() == column);
+                values.push(encode(
+                    py,
+                    cell.map_or(&CellValue::Empty, |cell| &cell.value),
+                )?);
+                if include_styles {
+                    styles.push(cell.map(|cell| cell.style.get()));
+                }
+            }
+        }
+        Ok(Some((row.index.get(), values, styles)))
     }
     fn close(&self, py: Python<'_>) -> PyResult<()> {
         let state = Arc::clone(&self.state);

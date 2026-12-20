@@ -310,21 +310,43 @@ class ReadOnlyWorksheet(Worksheet):
                         self.parent._check_open()
                     if len(batch) < 256:
                         break
-                while not values_only:
-                    self.parent._check_open()
-                    native = stream._adapter_cell_row(self, ReadOnlyCell, EMPTY_CELL)
-                    if native is None:
-                        break
-                    index, row_width, cells = native
-                    if expected <= index:
-                        empty = (EMPTY_CELL,) * (row_width if width is None else width)
-                        while expected <= index:
-                            yield empty
-                            expected += 1
-                    if not isinstance(cells, tuple):
-                        raise cells
-                    yield cells
-                    expected = index + 2
+                if not values_only:
+                    project = getattr(stream, "_adapter_cell_row", None)
+                    while True:
+                        self.parent._check_open()
+                        if project is None:
+                            native = stream.next_row(True)
+                            if native is None:
+                                break
+                            index, tagged, styles = native
+                            row_width = len(tagged)
+                        else:
+                            native = project(self, ReadOnlyCell, EMPTY_CELL)
+                            if native is None:
+                                break
+                            index, row_width, cells = native
+                        if expected <= index:
+                            empty = (EMPTY_CELL,) * (
+                                row_width if width is None else width
+                            )
+                            while expected <= index:
+                                yield empty
+                                expected += 1
+                        if project is None:
+                            cells = tuple(
+                                EMPTY_CELL
+                                if style is None
+                                else ReadOnlyCell._from_native(
+                                    self, index + 1, column, value, style
+                                )
+                                for column, value, style in zip(
+                                    range(min_col, min_col + row_width), tagged, styles
+                                )
+                            )
+                        elif not isinstance(cells, tuple):
+                            raise cells
+                        yield cells
+                        expected = index + 2
                 if max_row is not None:
                     empty = (None if values_only else EMPTY_CELL,) * max(
                         0, (max_col or min_col) - min_col + 1
