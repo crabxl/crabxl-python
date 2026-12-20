@@ -1,6 +1,8 @@
 //! `crabxl_bindings._native.ApiReader` and `ApiWriter`: streaming reads and writes.
 
-use super::convert::{Modes, Phase, error, raise, row_from_python, style_from_python, to_python};
+use super::convert::{
+    Modes, Phase, error, raise, row_from_python, style_from_python, to_python, write_row,
+};
 use super::workbook::{conditional_format_from_python, open_options, validation_from_python};
 use crabxl::read::{Reader, Row, RowOptions, Rows};
 use crabxl::write::{WriteOptions, Writer};
@@ -478,7 +480,22 @@ impl ApiWriter {
             .worksheet(sheet)
             .map_err(|e| raise(py, e, Phase::Edit))?;
         for row in rows.try_iter()? {
-            let cells = row_from_python(&row?)?;
+            let row = row?;
+            if style.is_none()
+                && (row.is_exact_instance_of::<PyList>() || row.is_exact_instance_of::<PyTuple>())
+            {
+                let mut failure = None;
+                let written = handle.append_row_with(|cells| {
+                    failure = None;
+                    write_row(cells, &row, &mut failure)
+                });
+                if let Some(failure) = failure {
+                    return Err(failure);
+                }
+                written.map_err(|e| raise(py, e, Phase::Edit))?;
+                continue;
+            }
+            let cells = row_from_python(&row)?;
             match &style {
                 Some(style) => handle.append_row_styled(cells, style),
                 None => handle.append_row(cells),

@@ -342,6 +342,73 @@ pub(crate) fn from_python(value: &Bound<'_, PyAny>) -> PyResult<crabxl::CellInpu
     ))
 }
 
+/// Write the cells of a row straight into `cells`. A Python error goes to
+/// `failure`; the returned error then only stops the row.
+pub(crate) fn write_row(
+    cells: &mut crabxl::write::RowWriter<'_, '_>,
+    row: &Bound<'_, PyAny>,
+    failure: &mut Option<PyErr>,
+) -> crabxl::Result<()> {
+    write_cells(cells, row).unwrap_or_else(|error| {
+        *failure = Some(error);
+        Err(crabxl::Error::new(
+            crabxl::ErrorKind::InvalidData,
+            "A Python value did not convert",
+        ))
+    })
+}
+
+fn write_cells(
+    cells: &mut crabxl::write::RowWriter<'_, '_>,
+    row: &Bound<'_, PyAny>,
+) -> PyResult<crabxl::Result<()>> {
+    if let Ok(tuple) = row.cast_exact::<PyTuple>() {
+        for value in tuple.iter() {
+            if let Err(error) = write_cell(cells, &value)? {
+                return Ok(Err(error));
+            }
+        }
+        return Ok(Ok(()));
+    }
+    for value in row.try_iter()? {
+        if let Err(error) = write_cell(cells, &value?)? {
+            return Ok(Err(error));
+        }
+    }
+    Ok(Ok(()))
+}
+
+/// Exact `None`, `bool`, `int`, `float` and `str` skip [`from_python`];
+/// values it would reject take it, for its errors.
+fn write_cell(
+    cells: &mut crabxl::write::RowWriter<'_, '_>,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<crabxl::Result<()>> {
+    if value.is_none() {
+        return Ok(cells.blank());
+    }
+    if value.is_exact_instance_of::<PyBool>() {
+        return Ok(cells.boolean(value.is_truthy()?));
+    }
+    if value.is_exact_instance_of::<PyInt>()
+        && let Ok(number) = value.extract::<i64>()
+    {
+        return Ok(cells.integer(number));
+    }
+    if let Ok(number) = value.cast_exact::<PyFloat>().map(|number| number.value())
+        && number.is_finite()
+    {
+        return Ok(cells.number(number));
+    }
+    if let Ok(text) = value.cast_exact::<PyString>() {
+        let text = text.to_cow()?;
+        if text.len() <= 32_767 {
+            return Ok(cells.text(&text));
+        }
+    }
+    Ok(cells.input(from_python(value)?))
+}
+
 /// The cells of one Python row.
 pub(crate) fn row_from_python(row: &Bound<'_, PyAny>) -> PyResult<Vec<crabxl::CellInput>> {
     if row.is_instance_of::<PyString>() {
