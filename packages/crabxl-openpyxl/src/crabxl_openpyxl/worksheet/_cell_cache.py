@@ -2,6 +2,8 @@
 
 from weakref import ref
 
+from ..cell.cell import Cell, MergedCell
+
 # Plain refs without callbacks are created in C; WeakValueDictionary builds a
 # Python KeyedRef and runs a Python callback for every cell. Dead entries are
 # swept once the table doubles, which keeps the cost per cell constant.
@@ -35,6 +37,19 @@ class CellCache:
                 del data[dead]
             self._sweep_at = max(_FIRST_SWEEP, 2 * len(data))
 
+    def row(self, worksheet, row, first, merged):
+        cells = []
+        data = self._data
+        for column, covered in enumerate(merged, first):
+            key = row, column
+            entry = data.get(key)
+            cell = None if entry is None else entry()
+            if cell is None:
+                cell = (MergedCell if covered else Cell)(worksheet, row, column)
+                self[key] = cell
+            cells.append(cell)
+        return tuple(cells)
+
     def __getitem__(self, key):
         cell = self.get_cached(key)
         if cell is not None:
@@ -54,8 +69,6 @@ class CellCache:
         present, merged = worksheet._model().cell_state(key[0] - 1, key[1] - 1)
         if not present and not merged:
             raise KeyError(key)
-        from ..cell.cell import Cell, MergedCell
-
         value = (MergedCell if merged else Cell)(worksheet, *key)
         self[key] = value
         return value

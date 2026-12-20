@@ -1188,6 +1188,15 @@ class Worksheet:
                 if batch is not None:
                     yield from batch
                     return
+            batch_cells = (
+                not values_only
+                and type(self) is Worksheet
+                and all(
+                    type(bound) is int for bound in (min_row, max_row, min_col, max_col)
+                )
+                and max_row <= 1048576
+                and max_col <= 16384
+            )
             for row in range(min_row, max_row + 1):
                 if values_only:
                     values, formulas = self._model().row_values_only(
@@ -1199,9 +1208,20 @@ class Worksheet:
                             values[column] = self.cell(row, min_col + column).value
                     yield tuple(values)
                     continue
-                cells = tuple(
-                    self.cell(row, column) for column in range(min_col, max_col + 1)
-                )
+                if (
+                    batch_cells
+                    and self._existing
+                    and self._native is not None
+                    and not self.parent._closed
+                ):
+                    merged = self._native._adapter_merged_row(
+                        row - 1, min_col - 1, max_col - 1
+                    )
+                    cells = self._cells.row(self, row, min_col, merged)
+                else:
+                    cells = tuple(
+                        self.cell(row, column) for column in range(min_col, max_col + 1)
+                    )
                 yield cells
 
         return rows()

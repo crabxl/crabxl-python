@@ -810,6 +810,39 @@ def test_values_iteration_observes_edits_between_rows(engine, loaded, tmp_path):
     workbook.close()
 
 
+def test_loaded_cell_rows_keep_identity_and_observe_merge_mutations(engine, tmp_path):
+    path = tmp_path / "cells.xlsx"
+    book = engine.Workbook()
+    book.active.append(["first", 10])
+    book.active.append(["second", 20])
+    book.save(path)
+    book.close()
+    book = engine.load_workbook(path)
+    sheet = book.active
+    retained = sheet["B1"]
+    rows = sheet.iter_rows(max_row=3, max_col=2)
+    first = next(rows)
+    assert first[1] is retained
+    sheet["B1"] = 11
+    assert retained.value == 11
+    sheet.merge_cells("A2:B2")
+    anchor, covered = next(rows)
+    assert anchor is sheet["A2"]
+    assert covered is sheet["B2"]
+    assert covered.value is None
+    assert type(covered).__name__ == "MergedCell"
+    sheet["B3"] = 30
+    empty, edited = next(rows)
+    assert empty.parent is sheet and (empty.row, empty.column, empty.value) == (
+        3,
+        1,
+        None,
+    )
+    assert edited is sheet["B3"] and edited.value == 30
+    assert list(rows) == []
+    book.close()
+
+
 def test_values_iteration_retains_live_structured_formula_identity(tmp_path):
     from crabxl_openpyxl.worksheet.formula import ArrayFormula
 

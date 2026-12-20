@@ -571,11 +571,27 @@ impl NativeSheet {
     pub(crate) fn cell_state(&self, row: u32, column: u32) -> PyResult<(bool, bool)> {
         let address = CellAddress::new(row, column).map_err(failure)?;
         self.with(|sheet| {
+            let present = sheet.get(address).is_some();
             Ok((
-                sheet.get(address).is_some(),
-                sheet.get(address).is_none()
-                    && sheet.merged_ranges().virtual_style(address).is_some(),
+                present,
+                !present && sheet.merged_ranges().virtual_style(address).is_some(),
             ))
+        })
+    }
+    pub(crate) fn _adapter_merged_row(
+        &self,
+        row: u32,
+        first: u32,
+        last: u32,
+    ) -> PyResult<Vec<bool>> {
+        self.with(|sheet| {
+            (first..=last)
+                .map(|column| {
+                    let address = CellAddress::new(row, column).map_err(failure)?;
+                    Ok(sheet.get(address).is_none()
+                        && sheet.merged_ranges().virtual_style(address).is_some())
+                })
+                .collect()
         })
     }
     pub(crate) fn merge_count(&self) -> PyResult<usize> {
