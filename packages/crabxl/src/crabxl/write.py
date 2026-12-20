@@ -11,13 +11,13 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from typing import TYPE_CHECKING, Self, override
 
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWriter
 
-from ._features import ConditionalFormat, DataValidation
 from ._values import CellInput
 from .errors import NotFoundError
 from .styles import Style
@@ -25,6 +25,10 @@ from .workbook import Target, _add_conditional_format, _add_validation, _split
 
 if TYPE_CHECKING:
     from types import TracebackType
+
+    import crabxl._features as _api
+else:
+    _api = sys.modules["crabxl"]
 
 __all__ = [
     "AddOnly",
@@ -202,14 +206,14 @@ class WorksheetWriter:
         return AddOnly(lambda ref: self._writer._native.merge(self.name, ref))
 
     @property
-    def validations(self) -> AddOnly[DataValidation]:
+    def validations(self) -> AddOnly[_api.DataValidation]:
         """The data validation rules."""
         return AddOnly(
             lambda rule: _add_validation(self._writer._native, self.name, rule)
         )
 
     @property
-    def conditional_formats(self) -> AddOnly[ConditionalFormat]:
+    def conditional_formats(self) -> AddOnly[_api.ConditionalFormat]:
         """The conditional formats."""
         return AddOnly(
             lambda rule: _add_conditional_format(self._writer._native, self.name, rule)

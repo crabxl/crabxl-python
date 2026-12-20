@@ -10,83 +10,204 @@ The openpyxl interface is the package crabxl-openpyxl; install
 ``crabxl[openpyxl]`` to import it as :mod:`crabxl.openpyxl`.
 """
 
-from ._features import (
-    CalcStats,
-    Chart,
-    ChartKind,
-    CommentMention,
-    Comparison,
-    ConditionalFormat,
-    DataValidation,
-    DefinedName,
-    Hyperlink,
-    Image,
-    Margins,
-    Note,
-    Orientation,
-    PageSetup,
-    Person,
-    PlacedChart,
-    PlacedImage,
-    Properties,
-    Series,
-    Table,
-    ThreadedComment,
-    ValidationValue,
-)
-from ._values import CellInput, ErrorValue, Formula, RichText, TextRun, Value
-from ._views import Pane, PanePosition, PaneState, Selection, SheetView, ViewMode
-from .errors import (
-    ConversionError,
-    CrabXLError,
-    FileFormatError,
-    InvalidInputError,
-    LimitExceededError,
-    MemoryLimitError,
-    NotFoundError,
-    StateError,
-    UnsupportedError,
-)
-from .read import Reader, Row, WorksheetReader, WorksheetReaders
-from .styles import (
-    Alignment,
-    Border,
-    Color,
-    Fill,
-    Font,
-    PartialStyle,
-    Protection,
-    Side,
-    Style,
-)
-from .workbook import (
-    Charts,
-    ColumnSpan,
-    ConditionalFormats,
-    Dates,
-    DefinedNames,
-    Images,
-    Limits,
-    Merges,
-    Numbers,
-    Range,
-    RowSpan,
-    Source,
-    Tables,
-    Target,
-    Validations,
-    Visibility,
-    Workbook,
-    Worksheet,
-    Worksheets,
-)
-from .write import (
-    AddOnly,
-    ColumnSpanWriter,
-    WorksheetWriter,
-    WorksheetWriters,
-    Writer,
-)
+from importlib import import_module as _import_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ._features import (
+        CalcStats,
+        Chart,
+        ChartKind,
+        CommentMention,
+        Comparison,
+        ConditionalFormat,
+        DataValidation,
+        DefinedName,
+        Hyperlink,
+        Image,
+        Margins,
+        Note,
+        Orientation,
+        PageSetup,
+        Person,
+        PlacedChart,
+        PlacedImage,
+        Properties,
+        Series,
+        Table,
+        ThreadedComment,
+        ValidationValue,
+    )
+    from ._values import CellInput, ErrorValue, Formula, RichText, TextRun, Value
+    from ._views import Pane, PanePosition, PaneState, Selection, SheetView, ViewMode
+    from .errors import (
+        ConversionError,
+        CrabXLError,
+        FileFormatError,
+        InvalidInputError,
+        LimitExceededError,
+        MemoryLimitError,
+        NotFoundError,
+        StateError,
+        UnsupportedError,
+    )
+    from .read import Reader, Row, WorksheetReader, WorksheetReaders
+    from .styles import (
+        Alignment,
+        Border,
+        Color,
+        Fill,
+        Font,
+        PartialStyle,
+        Protection,
+        Side,
+        Style,
+    )
+    from .workbook import (
+        Charts,
+        ColumnSpan,
+        ConditionalFormats,
+        Dates,
+        DefinedNames,
+        Images,
+        Limits,
+        Merges,
+        Numbers,
+        Range,
+        RowSpan,
+        Source,
+        Tables,
+        Target,
+        Validations,
+        Visibility,
+        Workbook,
+        Worksheet,
+        Worksheets,
+    )
+    from .write import (
+        AddOnly,
+        ColumnSpanWriter,
+        WorksheetWriter,
+        WorksheetWriters,
+        Writer,
+    )
+
+_EXPORTS = {
+    name: module
+    for module, names in {
+        "._features": (
+            "CalcStats",
+            "Chart",
+            "ChartKind",
+            "CommentMention",
+            "Comparison",
+            "ConditionalFormat",
+            "DataValidation",
+            "DefinedName",
+            "Hyperlink",
+            "Image",
+            "Margins",
+            "Note",
+            "Orientation",
+            "PageSetup",
+            "Person",
+            "PlacedChart",
+            "PlacedImage",
+            "Properties",
+            "Series",
+            "Table",
+            "ThreadedComment",
+            "ValidationValue",
+        ),
+        "._values": (
+            "CellInput",
+            "ErrorValue",
+            "Formula",
+            "RichText",
+            "TextRun",
+            "Value",
+        ),
+        "._views": (
+            "Pane",
+            "PanePosition",
+            "PaneState",
+            "Selection",
+            "SheetView",
+            "ViewMode",
+        ),
+        ".errors": (
+            "ConversionError",
+            "CrabXLError",
+            "FileFormatError",
+            "InvalidInputError",
+            "LimitExceededError",
+            "MemoryLimitError",
+            "NotFoundError",
+            "StateError",
+            "UnsupportedError",
+        ),
+        ".read": (
+            "Reader",
+            "Row",
+            "WorksheetReader",
+            "WorksheetReaders",
+        ),
+        ".styles": (
+            "Alignment",
+            "Border",
+            "Color",
+            "Fill",
+            "Font",
+            "PartialStyle",
+            "Protection",
+            "Side",
+            "Style",
+        ),
+        ".workbook": (
+            "Charts",
+            "ColumnSpan",
+            "ConditionalFormats",
+            "Dates",
+            "DefinedNames",
+            "Images",
+            "Limits",
+            "Merges",
+            "Numbers",
+            "Range",
+            "RowSpan",
+            "Source",
+            "Tables",
+            "Target",
+            "Validations",
+            "Visibility",
+            "Workbook",
+            "Worksheet",
+            "Worksheets",
+        ),
+        ".write": (
+            "AddOnly",
+            "ColumnSpanWriter",
+            "WorksheetWriter",
+            "WorksheetWriters",
+            "Writer",
+        ),
+    }.items()
+    for name in names
+}
+
+
+def __getattr__(name: str) -> object:
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(_import_module(module, __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
+
 
 __version__ = "0.6.0"
 

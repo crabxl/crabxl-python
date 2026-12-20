@@ -1,0 +1,44 @@
+import subprocess
+import sys
+
+
+def test_public_exports_load_on_demand() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+import crabxl
+
+assert 'dataclasses' not in sys.modules
+assert 'crabxl._features' not in sys.modules
+assert set(crabxl.__all__) <= set(dir(crabxl))
+from crabxl import Reader, Writer
+assert 'crabxl._features' not in sys.modules
+
+import pickle
+from dataclasses import FrozenInstanceError
+from typing import get_type_hints
+from crabxl import Table, Workbook
+from crabxl._features import Table as OriginalTable
+
+assert Table is OriginalTable
+assert get_type_hints(Workbook.calculate)['return'] is crabxl.CalcStats
+table = Table('Examples', 'A1:B3')
+assert pickle.loads(pickle.dumps(table)) == table
+assert repr(table).startswith("Table(name='Examples', ref='A1:B3', ")
+try:
+    table.name = 'Other'
+except FrozenInstanceError:
+    pass
+else:
+    raise AssertionError('public Table is no longer frozen')
+
+namespace = {}
+exec('from crabxl import *', namespace)
+assert all(namespace[name] is getattr(crabxl, name) for name in crabxl.__all__)
+""",
+        ],
+        check=True,
+    )

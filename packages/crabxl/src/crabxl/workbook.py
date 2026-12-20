@@ -5,33 +5,13 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import sys
 from collections.abc import Buffer, Callable, Iterable, Iterator, Sequence
 from typing import IO, TYPE_CHECKING, Any, Literal, Self, cast, overload, override
-from xml.etree import ElementTree
 
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWorkbook
 
-from ._features import (
-    CalcStats,
-    Chart,
-    ConditionalFormat,
-    DataValidation,
-    DefinedName,
-    Hyperlink,
-    Image,
-    Margins,
-    Note,
-    PageSetup,
-    Person,
-    PlacedChart,
-    PlacedImage,
-    Properties,
-    Series,
-    Table,
-    ThreadedComment,
-    ValidationValue,
-)
 from ._values import CellInput, Formula, Value
 from ._views import SheetView
 from .errors import ConversionError, FileFormatError, InvalidInputError, NotFoundError
@@ -41,6 +21,10 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from crabxl_bindings._native import ApiWriter
+
+    import crabxl._features as _api
+else:
+    _api = sys.modules["crabxl"]
 
 __all__ = [
     "Charts",
@@ -110,6 +94,8 @@ _TIME = re.compile(r"TIME\((\d+),(\d+),(\d+)\)")
 def _check_comment_extension(extension: str | None) -> None:
     if extension is None:
         return
+    from xml.etree import ElementTree
+
     namespace = (
         "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"
     )
@@ -151,7 +137,7 @@ def _parts(value: object) -> object:
 
 
 def _add_validation(
-    native: ApiWorkbook | ApiWriter, sheet: str, rule: DataValidation
+    native: ApiWorkbook | ApiWriter, sheet: str, rule: _api.DataValidation
 ) -> None:
     native.add_validation(
         sheet,
@@ -167,7 +153,7 @@ def _add_validation(
 
 
 def _add_conditional_format(
-    native: ApiWorkbook | ApiWriter, sheet: str, rule: ConditionalFormat
+    native: ApiWorkbook | ApiWriter, sheet: str, rule: _api.ConditionalFormat
 ) -> None:
     if rule.value is None or rule.style is None:
         raise InvalidInputError("A conditional format needs a value and a style")
@@ -366,10 +352,10 @@ class Workbook:
         """The workbook as XLSX bytes."""
         return self._native.save_bytes(compression, recalculate_on_open)
 
-    def calculate(self) -> CalcStats:
+    def calculate(self) -> _api.CalcStats:
         """Cache formula results and return the counts of calculated and skipped formulas."""
         calculated, skipped = self._native.calculate()
-        return CalcStats(calculated=calculated, skipped=skipped)
+        return _api.CalcStats(calculated=calculated, skipped=skipped)
 
     # ----- Sheets -----
 
@@ -395,17 +381,17 @@ class Workbook:
     # ----- Workbook data -----
 
     @property
-    def persons(self) -> tuple[Person, ...]:
+    def persons(self) -> tuple[_api.Person, ...]:
         """The workbook's directory of threaded-comment authors."""
         return self._native.persons()
 
     @persons.setter
-    def persons(self, persons: Sequence[Person]) -> None:
+    def persons(self, persons: Sequence[_api.Person]) -> None:
         for person in persons:
             _check_comment_extension(person.ext_list)
         self._native.set_persons(persons)
 
-    def add_person(self, person: Person) -> None:
+    def add_person(self, person: _api.Person) -> None:
         """Add a person or replace the entry with the same ID."""
         _check_comment_extension(person.ext_list)
         self._native.add_person(person)
@@ -416,17 +402,18 @@ class Workbook:
         return DefinedNames(self)
 
     @property
-    def properties(self) -> Properties:
+    def properties(self) -> _api.Properties:
         """The document properties."""
         text = self._native.properties()
         created = _date("created", text.pop("created"))
         modified = _date("modified", text.pop("modified"))
-        return Properties(**text, created=created, modified=modified)
+        return _api.Properties(**text, created=created, modified=modified)
 
     @properties.setter
-    def properties(self, properties: Properties) -> None:
+    def properties(self, properties: _api.Properties) -> None:
         values: dict[str, str | None] = {
-            name: getattr(properties, name) for name in Properties.__dataclass_fields__
+            name: getattr(properties, name)
+            for name in _api.Properties.__dataclass_fields__
         }
         values["created"] = _w3cdtf(properties.created)
         values["modified"] = _w3cdtf(properties.modified)
@@ -600,17 +587,17 @@ class Worksheet:
     # ----- Objects -----
 
     @property
-    def threaded_comments(self) -> tuple[ThreadedComment, ...]:
+    def threaded_comments(self) -> tuple[_api.ThreadedComment, ...]:
         """Excel threaded comments and replies, separate from cell notes."""
         return self._native.threaded_comments(self._name)
 
     @threaded_comments.setter
-    def threaded_comments(self, comments: Sequence[ThreadedComment]) -> None:
+    def threaded_comments(self, comments: Sequence[_api.ThreadedComment]) -> None:
         for comment in comments:
             _check_comment_extension(comment.ext_list)
         self._native.set_threaded_comments(self._name, comments)
 
-    def add_threaded_comment(self, comment: ThreadedComment) -> None:
+    def add_threaded_comment(self, comment: _api.ThreadedComment) -> None:
         """Add a threaded comment or replace the entry with the same ID."""
         _check_comment_extension(comment.ext_list)
         self._native.add_threaded_comment(self._name, comment)
@@ -671,15 +658,15 @@ class Worksheet:
         )
 
     @property
-    def page_setup(self) -> PageSetup:
+    def page_setup(self) -> _api.PageSetup:
         """How the sheet prints. Assign a :class:`PageSetup` to change it;
         page breaks, headers and footers are kept."""
         values = self._native.page_setup(self._name)
-        margins = Margins(*values.pop("margins"))
-        return PageSetup(**values, margins=margins)
+        margins = _api.Margins(*values.pop("margins"))
+        return _api.PageSetup(**values, margins=margins)
 
     @page_setup.setter
-    def page_setup(self, page: PageSetup) -> None:
+    def page_setup(self, page: _api.PageSetup) -> None:
         margins = page.margins
         self._native.set_page_setup(
             self._name,
@@ -868,13 +855,13 @@ class Range:
     # ----- Annotations -----
 
     @property
-    def note(self) -> Note | None:
+    def note(self) -> _api.Note | None:
         """The note of the cell. Assign ``None`` to remove it."""
         found = self._native.note(self._sheet.name, self._cell("note"))
-        return None if found is None else Note(*found)
+        return None if found is None else _api.Note(*found)
 
     @note.setter
-    def note(self, note: Note | None) -> None:
+    def note(self, note: _api.Note | None) -> None:
         cell = self._cell("note")
         if note is None:
             _ = self._native.remove_note(self._sheet.name, cell)
@@ -882,16 +869,16 @@ class Range:
             self._native.set_note(self._sheet.name, cell, note.text, note.author)
 
     @property
-    def hyperlink(self) -> Hyperlink | None:
+    def hyperlink(self) -> _api.Hyperlink | None:
         """The hyperlink of the cell. Assign ``None`` to remove it."""
         found = self._native.hyperlink(self._sheet.name, self._cell("hyperlink"))
         if found is None:
             return None
         kind, target, tooltip = found
-        return Hyperlink(target, kind, tooltip)
+        return _api.Hyperlink(target, kind, tooltip)
 
     @hyperlink.setter
-    def hyperlink(self, link: Hyperlink | None) -> None:
+    def hyperlink(self, link: _api.Hyperlink | None) -> None:
         cell = self._cell("hyperlink")
         if link is None:
             self._native.remove_hyperlink(self._sheet.name, cell)
@@ -1080,10 +1067,12 @@ class Tables:
         super().__init__()
         self._sheet = sheet
 
-    def _all(self) -> list[Table]:
-        return [Table(*entry) for entry in self._sheet._native.tables(self._sheet.name)]
+    def _all(self) -> list[_api.Table]:
+        return [
+            _api.Table(*entry) for entry in self._sheet._native.tables(self._sheet.name)
+        ]
 
-    def __iter__(self) -> Iterator[Table]:
+    def __iter__(self) -> Iterator[_api.Table]:
         return iter(self._all())
 
     def __len__(self) -> int:
@@ -1094,13 +1083,13 @@ class Tables:
             t.name.casefold() == name.casefold() for t in self._all()
         )
 
-    def __getitem__(self, name: str) -> Table:
+    def __getitem__(self, name: str) -> _api.Table:
         for table in self._all():
             if table.name.casefold() == name.casefold():
                 return table
         raise NotFoundError(f"No table named {name!r}", sheet=self._sheet.name)
 
-    def add(self, table: Table) -> None:
+    def add(self, table: _api.Table) -> None:
         """Add a table."""
         self._sheet._native.add_table(
             self._sheet.name,
@@ -1125,7 +1114,7 @@ class Validations:
         super().__init__()
         self._sheet = sheet
 
-    def __iter__(self) -> Iterator[DataValidation]:
+    def __iter__(self) -> Iterator[_api.DataValidation]:
         for (
             kind,
             ranges,
@@ -1136,7 +1125,7 @@ class Validations:
             prompt,
             error,
         ) in self._sheet._native.validations(self._sheet.name):
-            value: ValidationValue | None = first
+            value: _api.ValidationValue | None = first
             bound: int | float | str | dt.date | dt.time | None = second
             if kind == "list" and first is not None:
                 if len(first) > 1 and first[0] == first[-1] == '"':
@@ -1149,7 +1138,7 @@ class Validations:
             elif kind in ("date", "time"):
                 value = _temporal(first, kind)
                 bound = _temporal(second, kind)
-            yield DataValidation(
+            yield _api.DataValidation(
                 cast("Any", kind),
                 tuple(ranges),
                 value,
@@ -1163,7 +1152,7 @@ class Validations:
     def __len__(self) -> int:
         return len(self._sheet._native.validations(self._sheet.name))
 
-    def add(self, rule: DataValidation) -> None:
+    def add(self, rule: _api.DataValidation) -> None:
         """Add a rule."""
         _add_validation(self._sheet._native, self._sheet.name, rule)
 
@@ -1181,7 +1170,7 @@ class ConditionalFormats:
         super().__init__()
         self._sheet = sheet
 
-    def __iter__(self) -> Iterator[ConditionalFormat]:
+    def __iter__(self) -> Iterator[_api.ConditionalFormat]:
         """The rules in priority order."""
         for (
             ranges,
@@ -1191,7 +1180,7 @@ class ConditionalFormats:
             style,
             stop_if_true,
         ) in self._sheet._native.conditional_formats(self._sheet.name):
-            yield ConditionalFormat(
+            yield _api.ConditionalFormat(
                 cast("Any", kind),
                 tuple(ranges),
                 formulas[0] if formulas else None,
@@ -1204,7 +1193,7 @@ class ConditionalFormats:
     def __len__(self) -> int:
         return len(self._sheet._native.conditional_formats(self._sheet.name))
 
-    def add(self, rule: ConditionalFormat) -> None:
+    def add(self, rule: _api.ConditionalFormat) -> None:
         """Add a rule with the lowest priority."""
         _add_conditional_format(self._sheet._native, self._sheet.name, rule)
 
@@ -1222,16 +1211,16 @@ class Images:
         super().__init__()
         self._sheet = sheet
 
-    def __iter__(self) -> Iterator[PlacedImage]:
+    def __iter__(self) -> Iterator[_api.PlacedImage]:
         return (
-            PlacedImage(Image(data), at)
+            _api.PlacedImage(_api.Image(data), at)
             for data, at in self._sheet._native.images(self._sheet.name)
         )
 
     def __len__(self) -> int:
         return self._sheet._native.image_count(self._sheet.name)
 
-    def add(self, image: Image, *, at: str) -> None:
+    def add(self, image: _api.Image, *, at: str) -> None:
         """Place a picture with its top-left corner on a cell, at its natural size."""
         self._sheet._native.add_image(self._sheet.name, image.data, at)
 
@@ -1250,12 +1239,12 @@ class Charts:
         super().__init__()
         self._sheet = sheet
 
-    def __iter__(self) -> Iterator[PlacedChart]:
+    def __iter__(self) -> Iterator[_api.PlacedChart]:
         return (
-            PlacedChart(
-                Chart(
+            _api.PlacedChart(
+                _api.Chart(
                     cast("Any", kind),
-                    [Series(*entry) for entry in series],
+                    [_api.Series(*entry) for entry in series],
                     title=title,
                     legend=legend,
                 ),
@@ -1269,7 +1258,7 @@ class Charts:
     def __len__(self) -> int:
         return len(self._sheet._native.charts(self._sheet.name))
 
-    def add(self, chart: Chart, *, at: str) -> None:
+    def add(self, chart: _api.Chart, *, at: str) -> None:
         """Place a chart over a range of cells, such as ``at="E2:L18"``.
         Excel draws it from the referenced cells when it opens the file."""
         if chart.kind == "other":
@@ -1299,10 +1288,12 @@ class DefinedNames:
         super().__init__()
         self._book = book
 
-    def _all(self) -> list[DefinedName]:
-        return [DefinedName(*entry) for entry in self._book._native.defined_names()]
+    def _all(self) -> list[_api.DefinedName]:
+        return [
+            _api.DefinedName(*entry) for entry in self._book._native.defined_names()
+        ]
 
-    def __iter__(self) -> Iterator[DefinedName]:
+    def __iter__(self) -> Iterator[_api.DefinedName]:
         return iter(self._all())
 
     def __len__(self) -> int:
@@ -1314,13 +1305,13 @@ class DefinedNames:
             for d in self._all()
         )
 
-    def __getitem__(self, name: str) -> DefinedName:
+    def __getitem__(self, name: str) -> _api.DefinedName:
         for defined in self._all():
             if defined.name.casefold() == name.casefold() and defined.sheet is None:
                 return defined
         raise NotFoundError(f"No defined name {name!r}")
 
-    def add(self, name: DefinedName) -> None:
+    def add(self, name: _api.DefinedName) -> None:
         """Add a name, or replace one with the same name and scope."""
         self._book._native.add_defined_name(name.name, name.formula, name.sheet)
 
