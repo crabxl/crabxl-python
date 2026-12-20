@@ -2,9 +2,10 @@
 
 use super::convert::{Modes, Phase, error, raise, row_from_python, style_from_python, to_python};
 use super::workbook::{conditional_format_from_python, open_options, validation_from_python};
-use crabxl::read::{Reader, RowOptions};
+use crabxl::read::{Reader, Row, RowOptions, Rows};
 use crabxl::write::{WriteOptions, Writer};
 use crabxl::{OpenOptions, Span, Value};
+use ouroboros::self_referencing;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 use std::io::Cursor;
@@ -103,8 +104,8 @@ impl ApiReader {
             pending: Vec::new().into_iter(),
         })
     }
-    /// Start a row stream on its own thread. Batches of rows travel through
-    /// a channel that holds two batches, so memory stays bounded.
+    /// Start a row stream, prefetching at most two batches on a background
+    /// thread when more than one CPU is available.
     #[pyo3(signature = (sheet, columns=None, skip=0, limit=None, batch=1024))]
     fn rows(
         &self,
@@ -128,16 +129,21 @@ impl ApiReader {
             options = options.with_max_rows(limit);
         }
         let batch = batch.clamp(1, 1 << 16);
-        let (sender, receiver) = sync_channel(2);
         let cancel = Arc::new(AtomicBool::new(false));
-        let worker_cancel = Arc::clone(&cancel);
         let source = self.source.clone();
         let open = self.options.clone();
-        std::thread::spawn(move || {
-            stream(source, open, sheet, options, batch, sender, worker_cancel)
-        });
+        let input = if std::thread::available_parallelism().is_ok_and(|count| count.get() == 1) {
+            StreamInput::Pending(source, open, sheet, options, batch)
+        } else {
+            let (sender, receiver) = sync_channel(2);
+            let worker_cancel = Arc::clone(&cancel);
+            std::thread::spawn(move || {
+                stream(source, open, sheet, options, batch, sender, worker_cancel)
+            });
+            StreamInput::Worker(receiver)
+        };
         Ok(ApiRowStream {
-            receiver: Mutex::new(Some(receiver)),
+            input: Mutex::new(Some(input)),
             cancel,
             modes: self.modes,
         })
@@ -146,6 +152,30 @@ impl ApiReader {
 
 type BatchRow = (u32, Vec<Value>, Vec<Option<String>>);
 type Batch = Vec<BatchRow>;
+
+fn read_batch(
+    rows: &mut Rows<'_>,
+    row: &mut Row,
+    batch: usize,
+    cancel: &AtomicBool,
+) -> crabxl::Result<Option<Batch>> {
+    let mut pending = Vec::with_capacity(batch);
+    while pending.len() < batch && !cancel.load(Ordering::Relaxed) && rows.read_into(row)? {
+        let width = row.values().len();
+        let formulas = if let Some(first) = (0..width).find(|&index| row.formula(index).is_some()) {
+            let mut formulas = Vec::with_capacity(width);
+            formulas.resize_with(first, || None);
+            formulas.extend(
+                (first..width).map(|index| row.formula(index).map(|f| f.text().to_owned())),
+            );
+            formulas
+        } else {
+            Vec::new()
+        };
+        pending.push((row.index(), row.values().to_vec(), formulas));
+    }
+    Ok((!pending.is_empty()).then_some(pending))
+}
 
 fn stream(
     source: Source,
@@ -159,31 +189,11 @@ fn stream(
     let run = || -> crabxl::Result<()> {
         let mut reader = source.open(&options)?;
         let mut stream = reader.rows(&sheet, &rows)?;
-        let mut row = crabxl::read::Row::new();
-        let mut pending: Batch = Vec::with_capacity(batch);
-        while !cancel.load(Ordering::Relaxed) && stream.read_into(&mut row)? {
-            let width = row.values().len();
-            let formulas =
-                if let Some(first) = (0..width).find(|&index| row.formula(index).is_some()) {
-                    let mut formulas = Vec::with_capacity(width);
-                    formulas.resize_with(first, || None);
-                    formulas.extend(
-                        (first..width).map(|index| row.formula(index).map(|f| f.text().to_owned())),
-                    );
-                    formulas
-                } else {
-                    Vec::new()
-                };
-            pending.push((row.index(), row.values().to_vec(), formulas));
-            if pending.len() == batch {
-                let full = std::mem::replace(&mut pending, Vec::with_capacity(batch));
-                if sender.send(Ok(full)).is_err() {
-                    return Ok(());
-                }
+        let mut row = Row::new();
+        while let Some(pending) = read_batch(&mut stream, &mut row, batch, &cancel)? {
+            if sender.send(Ok(pending)).is_err() {
+                return Ok(());
             }
-        }
-        if !pending.is_empty() {
-            let _ = sender.send(Ok(pending));
         }
         Ok(())
     };
@@ -192,34 +202,56 @@ fn stream(
     }
 }
 
+#[self_referencing]
+struct OwnedRows {
+    reader: Reader,
+    #[borrows(mut reader)]
+    #[not_covariant]
+    rows: Rows<'this>,
+}
+
+enum StreamInput {
+    Pending(Source, OpenOptions, String, RowOptions, usize),
+    Pull(Box<OwnedRows>, Row, usize),
+    Worker(Receiver<crabxl::Result<Batch>>),
+}
+
 #[pyclass(frozen, module = "crabxl_bindings._native")]
 pub(crate) struct ApiRowStream {
-    receiver: Mutex<Option<Receiver<crabxl::Result<Batch>>>>,
+    input: Mutex<Option<StreamInput>>,
     cancel: Arc<AtomicBool>,
     modes: Modes,
 }
 
 impl ApiRowStream {
     fn receive(&self, py: Python<'_>) -> PyResult<Option<Batch>> {
-        // The lock moves into the closure: a receiver cannot cross threads by reference.
         let received = py.detach(|| {
-            let guard = self.receiver.lock().ok()?;
-            Some(guard.as_ref()?.recv())
+            let Ok(mut guard) = self.input.lock() else {
+                return Ok(None);
+            };
+            if matches!(*guard, Some(StreamInput::Pending(..)))
+                && let Some(StreamInput::Pending(source, open, sheet, options, batch)) =
+                    guard.take()
+            {
+                let rows = OwnedRowsTryBuilder {
+                    reader: source.open(&open)?,
+                    rows_builder: |reader: &mut Reader| reader.rows(&sheet, &options),
+                }
+                .try_build()?;
+                *guard = Some(StreamInput::Pull(Box::new(rows), Row::new(), batch));
+            }
+            match guard.as_mut() {
+                Some(StreamInput::Pull(rows, row, batch)) => {
+                    rows.with_rows_mut(|rows| read_batch(rows, row, *batch, &self.cancel))
+                }
+                Some(StreamInput::Worker(receiver)) => receiver.recv().ok().transpose(),
+                _ => Ok(None),
+            }
         });
-        let Some(received) = received else {
-            return Ok(None);
-        };
-        match received {
-            Ok(Ok(batch)) => Ok(Some(batch)),
-            Ok(Err(failure)) => {
-                self.close();
-                Err(raise(py, failure, Phase::Open))
-            }
-            Err(_) => {
-                self.close();
-                Ok(None)
-            }
+        if !matches!(&received, Ok(Some(_))) {
+            self.close();
         }
+        received.map_err(|failure| raise(py, failure, Phase::Open))
     }
 
     fn convert_row<'py>(
@@ -257,7 +289,7 @@ impl ApiRowStream {
     /// Stop the stream and release its thread.
     fn close(&self) {
         self.cancel.store(true, Ordering::Relaxed);
-        if let Ok(mut guard) = self.receiver.lock() {
+        if let Ok(mut guard) = self.input.lock() {
             guard.take();
         }
     }

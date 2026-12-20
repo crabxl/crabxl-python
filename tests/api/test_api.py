@@ -675,6 +675,19 @@ def test_reader_row_iterator_stops_after_errors_and_close() -> None:
     assert next(rows, None) is None
 
 
+def test_reader_interleaves_independent_row_streams() -> None:
+    with xl.Reader.open(sample().to_bytes()) as reader:
+        sheet = reader.worksheets[0]
+        rows = sheet.iter_rows(columns="B:B", skip=1)
+        batches = sheet.iter_batches(1, columns="A:A", skip=1, limit=2)
+        assert next(rows).values == (10,)
+        assert next(batches)[0].values == ("North",)
+        assert next(rows).values == (20,)
+        assert next(batches)[0].values == ("South",)
+        assert next(batches, None) is None
+        assert next(rows).values == (30,)
+
+
 def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
     path = os.path.join(tmp_path, "out.xlsx")
     bold = xl.Style(font=xl.Font(bold=True))
