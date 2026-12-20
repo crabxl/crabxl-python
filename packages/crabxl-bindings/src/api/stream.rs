@@ -105,7 +105,8 @@ impl ApiReader {
                 limit,
             }),
             stream: None,
-            pending: Vec::new().into_iter(),
+            pending: Vec::new(),
+            offset: 0,
         })
     }
     /// Start a row stream, prefetching at most two batches on a background
@@ -133,7 +134,7 @@ impl ApiReader {
             options = options.with_max_rows(limit);
         }
         let batch = batch.clamp(1, 1 << 16);
-        let cancel = Arc::new(AtomicBool::new(false));
+        let buffers = Arc::new(RowBuffers::default());
         let source = self.source.clone();
         let open = self.options.clone();
         let input = if std::thread::available_parallelism().is_ok_and(|count| count.get() == 1) {
@@ -143,49 +144,71 @@ impl ApiReader {
                 sheet,
                 options,
                 batch,
-                Arc::clone(&cancel),
+                Arc::clone(&buffers),
             ))
         } else {
             let (sender, receiver) = sync_channel(2);
-            let worker_cancel = Arc::clone(&cancel);
+            let worker_buffers = Arc::clone(&buffers);
             std::thread::spawn(move || {
-                stream(source, open, sheet, options, batch, sender, worker_cancel)
+                stream(source, open, sheet, options, batch, sender, worker_buffers)
             });
             StreamInput::Worker(receiver)
         };
         Ok(ApiRowStream {
             input: Mutex::new(Some(input)),
-            cancel,
+            buffers,
             modes: self.modes,
         })
     }
 }
 
-type BatchRow = (u32, Vec<Value>, Vec<Option<String>>);
-type Batch = Vec<BatchRow>;
+type Batch = Vec<Row>;
+
+#[derive(Default)]
+struct RowBuffers {
+    cancel: AtomicBool,
+    // Return consumed rows intact so read_into can recycle their text boxes.
+    recycled: Mutex<Batch>,
+}
+
+impl RowBuffers {
+    fn take(&self) -> Batch {
+        self.recycled
+            .lock()
+            .map(|mut recycled| std::mem::take(&mut *recycled))
+            .unwrap_or_default()
+    }
+
+    fn recycle(&self, batch: Batch) {
+        if !batch.is_empty()
+            && let Ok(mut recycled) = self.recycled.lock()
+            && !self.cancel.load(Ordering::Relaxed)
+            && recycled.is_empty()
+        {
+            *recycled = batch;
+        }
+    }
+}
 
 fn read_batch(
     rows: &mut Rows<'_>,
-    row: &mut Row,
     batch: usize,
-    cancel: &AtomicBool,
+    buffers: &RowBuffers,
 ) -> crabxl::Result<Option<Batch>> {
-    let mut pending = Vec::with_capacity(batch);
-    while pending.len() < batch && !cancel.load(Ordering::Relaxed) && rows.read_into(row)? {
-        let width = row.values().len();
-        let formulas = if let Some(first) = (0..width).find(|&index| row.formula(index).is_some()) {
-            let mut formulas = Vec::with_capacity(width);
-            formulas.resize_with(first, || None);
-            formulas.extend(
-                (first..width).map(|index| row.formula(index).map(|f| f.text().to_owned())),
-            );
-            formulas
-        } else {
-            Vec::new()
-        };
-        pending.push((row.index(), row.values().to_vec(), formulas));
+    let mut pending = buffers.take();
+    pending.reserve_exact(batch.saturating_sub(pending.len()));
+    let mut len = 0;
+    while len < batch && !buffers.cancel.load(Ordering::Relaxed) {
+        if len == pending.len() {
+            pending.push(Row::new());
+        }
+        if !rows.read_into(&mut pending[len])? {
+            break;
+        }
+        len += 1;
     }
-    Ok((!pending.is_empty()).then_some(pending))
+    pending.truncate(len);
+    Ok((len != 0).then_some(pending))
 }
 
 fn stream(
@@ -195,13 +218,12 @@ fn stream(
     rows: RowOptions,
     batch: usize,
     sender: SyncSender<crabxl::Result<Batch>>,
-    cancel: Arc<AtomicBool>,
+    buffers: Arc<RowBuffers>,
 ) {
     let run = || -> crabxl::Result<()> {
         let mut reader = source.open(&options)?;
         let mut stream = reader.rows(&sheet, &rows)?;
-        let mut row = Row::new();
-        while let Some(pending) = read_batch(&mut stream, &mut row, batch, &cancel)? {
+        while let Some(pending) = read_batch(&mut stream, batch, &buffers)? {
             if sender.send(Ok(pending)).is_err() {
                 return Ok(());
             }
@@ -225,15 +247,14 @@ impl PullRows {
         sheet: String,
         options: RowOptions,
         batch: usize,
-        cancel: Arc<AtomicBool>,
+        buffers: Arc<RowBuffers>,
     ) -> Self {
         let (send, ready) = sync_channel(1);
         // The pinned future owns the reader and keeps its borrowed stream across yields.
         let driver = Box::pin(async move {
             let mut reader = source.open(&open)?;
             let mut rows = reader.rows(&sheet, &options)?;
-            let mut row = Row::new();
-            while let Some(batch) = read_batch(&mut rows, &mut row, batch, &cancel)? {
+            while let Some(batch) = read_batch(&mut rows, batch, &buffers)? {
                 if send.try_send(batch).is_err() {
                     break;
                 }
@@ -273,8 +294,20 @@ enum StreamInput {
 #[pyclass(frozen, module = "crabxl_bindings._native")]
 pub(crate) struct ApiRowStream {
     input: Mutex<Option<StreamInput>>,
-    cancel: Arc<AtomicBool>,
+    buffers: Arc<RowBuffers>,
     modes: Modes,
+}
+
+struct RowValue<'a>(&'a Value, Modes);
+
+impl<'py> IntoPyObject<'py> for RowValue<'_> {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        to_python(py, self.0, self.1).map(|value| value.into_bound(py))
+    }
 }
 
 impl ApiRowStream {
@@ -289,8 +322,9 @@ impl ApiRowStream {
                 _ => Ok(None),
             };
             if !matches!(received, Ok(Some(_))) {
-                self.cancel.store(true, Ordering::Relaxed);
+                self.buffers.cancel.store(true, Ordering::Relaxed);
                 guard.take();
+                self.buffers.take();
             }
             received
         });
@@ -300,18 +334,24 @@ impl ApiRowStream {
     fn convert_row<'py>(
         &self,
         py: Python<'py>,
-        (index, values, formulas): BatchRow,
+        row: &Row,
     ) -> PyResult<(u32, Bound<'py, PyTuple>, Py<PyAny>)> {
-        let values = values
-            .iter()
-            .map(|value| to_python(py, value, self.modes))
-            .collect::<PyResult<Vec<_>>>()?;
-        let formulas = if formulas.is_empty() {
-            py.None()
+        let width = row.values().len();
+        let values = PyTuple::new(
+            py,
+            row.values().iter().map(|value| RowValue(value, self.modes)),
+        )?;
+        let formulas = if (0..width).any(|index| row.formula(index).is_some()) {
+            PyTuple::new(
+                py,
+                (0..width).map(|index| row.formula(index).map(|f| f.text())),
+            )?
+            .into_any()
+            .unbind()
         } else {
-            PyTuple::new(py, formulas)?.into_any().unbind()
+            py.None()
         };
-        Ok((index, PyTuple::new(py, values)?, formulas))
+        Ok((row.index(), values, formulas))
     }
 }
 
@@ -324,23 +364,25 @@ impl ApiRowStream {
             return Ok(None);
         };
         let list = PyList::empty(py);
-        for row in batch {
+        for row in &batch {
             list.append(self.convert_row(py, row)?)?;
         }
+        self.buffers.recycle(batch);
         Ok(Some(list))
     }
     /// Stop the stream and release its thread.
     fn close(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.buffers.cancel.store(true, Ordering::Relaxed);
         if let Ok(mut guard) = self.input.lock() {
             guard.take();
         }
+        self.buffers.take();
     }
 }
 
 impl Drop for ApiRowStream {
     fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.buffers.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -357,7 +399,8 @@ pub(crate) struct ApiRowIter {
     row_type: Py<PyAny>,
     start: Option<RowStart>,
     stream: Option<ApiRowStream>,
-    pending: std::vec::IntoIter<BatchRow>,
+    pending: Batch,
+    offset: usize,
 }
 
 impl ApiRowIter {
@@ -376,19 +419,24 @@ impl ApiRowIter {
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
-        let row = if let Some(row) = self.pending.next() {
-            Some(row)
-        } else {
+        if self.offset == self.pending.len() {
             if reader.is_closed() {
                 return Err(error(py, "StateError", "The reader is closed"));
             }
+            stream.buffers.recycle(std::mem::take(&mut self.pending));
             if let Some(batch) = stream.receive(py)? {
-                self.pending = batch.into_iter();
+                self.pending = batch;
             }
-            self.pending.next()
+            self.offset = 0;
+        }
+        let Some(row) = self.pending.get(self.offset) else {
+            return Ok(None);
         };
-        row.map(|row| self.row_type.bind(py).call1(stream.convert_row(py, row)?))
-            .transpose()
+        self.offset += 1;
+        self.row_type
+            .bind(py)
+            .call1(stream.convert_row(py, row)?)
+            .map(Some)
     }
 }
 
@@ -407,7 +455,7 @@ impl ApiRowIter {
     fn close(&mut self) {
         self.start = None;
         self.stream = None;
-        self.pending = Vec::new().into_iter();
+        self.pending = Vec::new();
     }
 }
 

@@ -651,6 +651,29 @@ def test_reader_streams_rows() -> None:
         xl.Reader.open(b"not a zip file")
 
 
+@pytest.mark.parametrize("batches", [False, True])
+def test_reader_recycles_rows_with_different_widths_and_formulas(batches: bool) -> None:
+    book = xl.Workbook()
+    sheet = book.worksheets.add("Data")
+    sheet.extend(("first", None, xl.Formula("1+1")) for _ in range(1024))
+    sheet.append(("last",))
+    with xl.Reader.open(book.to_bytes()) as reader:
+        source = reader.worksheets[0]
+        if batches:
+            rows = (row for batch in source.iter_batches() for row in batch)
+        else:
+            rows = source.iter_rows()
+        first = next(rows)
+        remaining = list(rows)
+        assert len(remaining) == 1024
+        last = remaining[-1]
+        assert first.values[:2] == ("first", None)
+        assert first.formulas == (None, None, xl.Formula("1+1"))
+        assert last.number == 1025
+        assert last.values == ("last",)
+        assert last.formulas == (None,)
+
+
 def test_reader_row_iterator_stops_after_errors_and_close() -> None:
     with xl.Reader.open(sample().to_bytes()) as reader:
         sheet = reader.worksheets[0]
