@@ -746,6 +746,34 @@ def test_text_limit_counts_characters() -> None:
             writer.worksheets.add("S").append((text + "é",))
 
 
+def test_writer_rows_that_fail_write_nothing() -> None:
+    buffer = io.BytesIO()
+    with xl.Writer.create(buffer) as writer:
+        sheet = writer.worksheets.add("S")
+        with pytest.raises(xl.InvalidInputError):
+            sheet.append((1, "a", object()))
+        with pytest.raises(xl.InvalidInputError, match="NaN"):
+            sheet.append([1, math.nan])
+        sheet.append(
+            [
+                dt.date(2026, 1, 2),
+                dt.time(1, 2),
+                dt.timedelta(days=1),
+                3,
+                None,
+                "x",
+                2**70,
+            ]
+        )
+        sheet.append((dt.datetime(2026, 1, 2, 3, 4), True, 1.5))
+    with xl.Workbook.open(buffer.getvalue()) as book:
+        rows = list(book.worksheets["S"]["A1:G2"].values)
+    assert rows == [
+        (dt.date(2026, 1, 2), dt.time(1, 2), dt.timedelta(days=1), 3, None, "x", 2**70),
+        (dt.datetime(2026, 1, 2, 3, 4), True, 1.5, None, None, None, None),
+    ]
+
+
 def test_writer_round_trips_worksheet_rules() -> None:
     validations = [
         dataclasses.replace(
