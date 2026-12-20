@@ -1,5 +1,6 @@
 """Source-backed workbook loading and mode selection."""
 
+from os import environ
 from os.path import splitext
 from pathlib import Path
 
@@ -9,7 +10,6 @@ from crabxl_bindings._native import (
     resolve_model_budget,
 )
 
-from ..resources import ResourceOptions, _limits
 from ..utils.exceptions import InvalidFileException
 from ..worksheet.worksheet import Worksheet
 from .workbook import Workbook
@@ -62,14 +62,20 @@ def load_workbook(
     is_file_like = hasattr(filename, "read")
     if not is_file_like:
         _validate_suffix(filename)
-    if resource_options is not None and not isinstance(
-        resource_options, ResourceOptions
+    if (
+        resource_options is not None
+        or limits is not None
+        or environ.get("CRABXL_LIMITS")
     ):
-        raise TypeError("resource_options must be ResourceOptions or None")
-    if limits is not None and resource_options is not None:
-        raise TypeError("Pass limits or resource_options.limits, not both")
-    if resource_options is None and (limits := _limits(limits)) is not None:
-        resource_options = ResourceOptions(limits=limits)
+        from ..resources import ResourceOptions, _limits
+
+        if resource_options is not None:
+            if not isinstance(resource_options, ResourceOptions):
+                raise TypeError("resource_options must be ResourceOptions or None")
+            if limits is not None:
+                raise TypeError("Pass limits or resource_options.limits, not both")
+        elif (limits := _limits(limits)) is not None:
+            resource_options = ResourceOptions(limits=limits)
     native_resources = (
         resource_options._native(max_memory_bytes, read_only=bool(read_only))
         if resource_options is not None

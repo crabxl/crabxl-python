@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Self, overload, override
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiReader
 
+from ._source import Dates, Limits, Numbers, Source, open_source
 from ._values import Formula, Value
 from .errors import NotFoundError, StateError
-from .workbook import Dates, Limits, Numbers, Source, _open
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -114,7 +114,7 @@ class Reader:
     ) -> Self:
         """Open a workbook for reading. See :meth:`crabxl.Workbook.open` for
         the options."""
-        path, data = _open(cls, source)
+        path, data = open_source(cls, source)
         return cls(
             _native.ApiReader.open(
                 path, data, limits, numbers == "exact", dates == "serial"

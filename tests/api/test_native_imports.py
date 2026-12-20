@@ -4,6 +4,32 @@ import sys
 import pytest
 
 
+def test_reader_skips_editable_workbook_imports() -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            r"""
+import pickle
+import sys
+from typing import get_type_hints
+from crabxl import Reader
+
+assert not {'crabxl.workbook', 'crabxl.styles', 'crabxl._views'} & sys.modules.keys()
+hints = get_type_hints(Reader.open)
+from crabxl import workbook
+for name, argument in [('Source', 'source'), ('Limits', 'limits'),
+                       ('Numbers', 'numbers'), ('Dates', 'dates')]:
+    alias = getattr(workbook, name)
+    assert hints[argument] is alias
+    assert pickle.loads(pickle.dumps(alias)) is alias
+    assert pickle.loads(f'ccrabxl.workbook\n{name}\n.'.encode()) is alias
+""",
+        ],
+        check=True,
+    )
+
+
 @pytest.mark.parametrize(
     "name",
     ["_features", "_values", "_views", "errors", "read", "styles", "workbook", "write"],

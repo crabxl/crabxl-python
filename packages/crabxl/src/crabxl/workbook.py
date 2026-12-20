@@ -6,12 +6,13 @@ import datetime as dt
 import os
 import re
 import sys
-from collections.abc import Buffer, Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import IO, TYPE_CHECKING, Any, Literal, Self, cast, overload, override
 
 from crabxl_bindings import _native
 from crabxl_bindings._native import ApiWorkbook
 
+from ._source import Dates, Limits, Numbers, Source, open_source
 from ._values import CellInput, Formula, Value
 from ._views import SheetView
 from .errors import ConversionError, FileFormatError, InvalidInputError, NotFoundError
@@ -48,19 +49,9 @@ __all__ = [
     "Worksheets",
 ]
 
-type Source = str | os.PathLike[str] | Buffer | IO[bytes]
-"""Where a workbook comes from: a path, the file's bytes (any bytes-like
-object) or a binary file."""
 type Target = str | os.PathLike[str] | IO[bytes]
 """Where a workbook goes: a path (saved atomically) or a binary file."""
 type Visibility = Literal["visible", "hidden", "very_hidden"]
-type Limits = Literal["default", "strict", "unlimited"]
-"""Input safety limits: ``"strict"`` for untrusted files, ``"unlimited"``
-only for files you trust."""
-type Numbers = Literal["float", "exact"]
-"""How non-integer numbers read: ``"exact"`` returns :class:`decimal.Decimal`."""
-type Dates = Literal["native", "serial"]
-"""How dates and times read: ``"serial"`` returns serial numbers."""
 
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?([0-9]{1,7})$")
 # A reference already in normal form: one cell, uppercase, no $, no leading zero.
@@ -214,18 +205,6 @@ def _normalize(ref: str) -> str:
     return start if start == end else f"{start}:{end}"
 
 
-def _open(cls: type, source: Source) -> tuple[str | None, bytes | None]:
-    if isinstance(source, (str, os.PathLike)):
-        return os.fspath(source), None
-    if isinstance(source, Buffer):
-        return None, bytes(memoryview(source))
-    if hasattr(source, "read"):
-        return None, source.read()
-    raise TypeError(
-        f"{cls.__name__} opens a path, bytes or a binary file, not {type(source).__name__}"
-    )
-
-
 class Workbook:
     """An XLSX workbook to create, or to open, change and save.
 
@@ -282,7 +261,7 @@ class Workbook:
             :class:`decimal.Decimal` with the exact text of the file.
         :param dates: ``"serial"`` returns dates and times as serial numbers.
         """
-        path, data = _open(cls, source)
+        path, data = open_source(cls, source)
         book = cls.__new__(cls)
         book._sheets = {}
         if path is not None:

@@ -4,6 +4,8 @@ Compatibility is verified per capability. Unsupported features raise explicitly;
 this package never falls back to the Python openpyxl implementation.
 """
 
+from importlib import import_module as _import_module
+
 from ._values import (
     _address as _address,
 )
@@ -26,10 +28,6 @@ from ._values import (
     _range as _range,
 )
 from .cell.cell import Cell as Cell
-from .resources import AutoMemory as AutoMemory
-from .resources import ResourceLimits as ResourceLimits
-from .resources import ResourceOptions as ResourceOptions
-from .resources import SharedStringOptions as SharedStringOptions
 from .utils.exceptions import LimitExceededError as LimitExceededError
 from .workbook.loader import load_workbook as load_workbook
 from .workbook.workbook import Workbook as Workbook
@@ -41,9 +39,21 @@ DEFUSEDXML = False
 
 
 _STYLES = ("Alignment", "Border", "Font", "GradientFill", "PatternFill", "Protection")
+_RESOURCES = ("AutoMemory", "ResourceLimits", "ResourceOptions", "SharedStringOptions")
+
+
+def __dir__():
+    return sorted({*globals(), "resources", *_RESOURCES})
 
 
 def __getattr__(name):
+    if name == "__all__":
+        return [export for export in __dir__() if not export.startswith("_")]
+    if name == "resources" or name in _RESOURCES:
+        resources = _import_module(".resources", __name__)
+        value = resources if name == "resources" else getattr(resources, name)
+        globals()[name] = value
+        return value
     # Style classes load on first use, so that reading values stays fast.
     if name in _STYLES:
         from . import styles

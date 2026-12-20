@@ -14,7 +14,6 @@ from crabxl_bindings._native import (
 )
 
 from ..compat import deprecated
-from ..resources import AutoMemory, ResourceOptions
 from ..worksheet.worksheet import Worksheet
 
 INTEGER_TYPES = (int,)
@@ -67,13 +66,15 @@ class Workbook:
         temp_directory=None,
         auto_memory=None,
     ):
-        if auto_memory is not None and not isinstance(auto_memory, AutoMemory):
-            raise TypeError("auto_memory must be AutoMemory or None")
-        native_resources = (
-            ResourceOptions(auto_memory=auto_memory)._native(max_memory_bytes)
-            if auto_memory is not None
-            else None
-        )
+        native_resources = None
+        if auto_memory is not None:
+            from ..resources import AutoMemory, ResourceOptions
+
+            if not isinstance(auto_memory, AutoMemory):
+                raise TypeError("auto_memory must be AutoMemory or None")
+            native_resources = ResourceOptions(auto_memory=auto_memory)._native(
+                max_memory_bytes
+            )
         self._max_bytes = resolve_model_budget(max_memory_bytes, native_resources)
         self._closed = False
         self.encoding = "utf-8"

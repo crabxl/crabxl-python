@@ -54,6 +54,42 @@ def test_import_does_not_load_styles():
     assert result.stdout.strip() == "True"
 
 
+def test_default_read_defers_resource_classes(tmp_path):
+    code = """
+import os
+import pickle
+import sys
+import crabxl_openpyxl as crabxl
+
+os.environ.pop('CRABXL_LIMITS', None)
+with_path = sys.argv[1]
+book = crabxl.Workbook(write_only=True)
+book.create_sheet().append([42])
+book.save(with_path)
+book.close()
+book = crabxl.load_workbook(with_path, read_only=True)
+assert list(book.active.values) == [(42,)]
+book.close()
+assert 'crabxl_openpyxl.resources' not in sys.modules
+assert {'resources', 'ResourceOptions'} <= set(dir(crabxl))
+
+os.environ['CRABXL_LIMITS'] = 'strict'
+book = crabxl.load_workbook(with_path, read_only=True)
+book.close()
+assert crabxl.ResourceOptions is crabxl.resources.ResourceOptions
+options = crabxl.ResourceOptions()
+assert pickle.loads(pickle.dumps(options)) == options
+font = crabxl.Font
+namespace = {}
+exec('from crabxl_openpyxl import *', namespace)
+assert namespace['ResourceOptions'] is crabxl.ResourceOptions
+assert namespace['Font'] is font
+"""
+    subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path / "book.xlsx")], check=True
+    )
+
+
 def test_write_only_worksheet_does_not_import_chartsheet():
     code = """
 import sys
