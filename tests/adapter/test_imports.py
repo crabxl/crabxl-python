@@ -52,3 +52,19 @@ def test_import_does_not_load_styles():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "True"
+
+
+def test_write_only_worksheet_does_not_import_chartsheet():
+    code = """
+import sys
+import crabxl_openpyxl as crabxl
+
+book = crabxl.Workbook(write_only=True)
+book.create_sheet()
+print("crabxl_openpyxl.chartsheet" in sys.modules)
+book.close()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "False"

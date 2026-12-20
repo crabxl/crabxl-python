@@ -485,13 +485,18 @@ class Workbook:
             )
         )
         if self.write_only:
-            from ..optimized import WriteOnlyChartsheet, WriteOnlyWorksheet
-
             if self._saved:
                 from ..utils.exceptions import WorkbookAlreadySaved
 
                 raise WorkbookAlreadySaved("Workbook has already been saved")
-            sheet_type = WriteOnlyChartsheet if chartsheet else WriteOnlyWorksheet
+            if chartsheet:
+                from ..optimized import WriteOnlyChartsheet
+
+                sheet_type = WriteOnlyChartsheet
+            else:
+                from ..optimized import WriteOnlyWorksheet
+
+                sheet_type = WriteOnlyWorksheet
             sheet = sheet_type(self, title, self._stream_writer.create_sheet(title))
             if position != len(self._sheets):
                 self._stream_writer.move_sheet(sheet._id, position)
