@@ -307,7 +307,7 @@ dependencies = [
 [[package]]
 name = "crabxl"
 version = "0.4.3"
-source = "git+https://github.com/crabxl/crabxl?rev=f77af1bc23d50130cc35b5a32bde2ac105377da6#f77af1bc23d50130cc35b5a32bde2ac105377da6"
+source = "git+https://github.com/crabxl/crabxl?rev=18d377a1b661d74609584b4d1b4e483bb2ea9d01#18d377a1b661d74609584b4d1b4e483bb2ea9d01"
 dependencies = [
  "chrono",
  "crabxl-calc",
@@ -332,7 +332,7 @@ dependencies = [
 [[package]]
 name = "crabxl-calc"
 version = "0.4.3"
-source = "git+https://github.com/crabxl/crabxl?rev=f77af1bc23d50130cc35b5a32bde2ac105377da6#f77af1bc23d50130cc35b5a32bde2ac105377da6"
+source = "git+https://github.com/crabxl/crabxl?rev=18d377a1b661d74609584b4d1b4e483bb2ea9d01#18d377a1b661d74609584b4d1b4e483bb2ea9d01"
 dependencies = [
  "crabxl-core",
  "formualizer-common",
@@ -344,7 +344,7 @@ dependencies = [
 [[package]]
 name = "crabxl-core"
 version = "0.4.3"
-source = "git+https://github.com/crabxl/crabxl?rev=f77af1bc23d50130cc35b5a32bde2ac105377da6#f77af1bc23d50130cc35b5a32bde2ac105377da6"
+source = "git+https://github.com/crabxl/crabxl?rev=18d377a1b661d74609584b4d1b4e483bb2ea9d01#18d377a1b661d74609584b4d1b4e483bb2ea9d01"
 dependencies = [
  "chrono",
 ]
@@ -352,7 +352,7 @@ dependencies = [
 [[package]]
 name = "crabxl-xlsx"
 version = "0.4.3"
-source = "git+https://github.com/crabxl/crabxl?rev=f77af1bc23d50130cc35b5a32bde2ac105377da6#f77af1bc23d50130cc35b5a32bde2ac105377da6"
+source = "git+https://github.com/crabxl/crabxl?rev=18d377a1b661d74609584b4d1b4e483bb2ea9d01#18d377a1b661d74609584b4d1b4e483bb2ea9d01"
 dependencies = [
  "core_affinity",
  "crabxl-calc",
