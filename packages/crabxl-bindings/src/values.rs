@@ -4,7 +4,34 @@ use crate::*;
 pub(crate) type TaggedValue = (String, Py<PyAny>);
 pub(crate) type EncodedValue = (&'static str, Py<PyAny>);
 pub(crate) type DecodedValues = (Vec<Py<PyAny>>, Option<Vec<u32>>);
-pub(crate) type SharedLoaded = Arc<Mutex<Option<LoadedWorkbook<streaming::SharedFile>>>>;
+pub(crate) type SharedLoaded = Arc<Mutex<AdapterLoaded>>;
+
+pub(crate) struct AdapterLoaded {
+    book: Option<LoadedWorkbook<streaming::SharedFile>>,
+    pub(crate) revision: u64,
+}
+
+impl AdapterLoaded {
+    pub(crate) fn new(book: LoadedWorkbook<streaming::SharedFile>) -> Self {
+        Self {
+            book: Some(book),
+            revision: 0,
+        }
+    }
+
+    pub(crate) fn as_ref(&self) -> Option<&LoadedWorkbook<streaming::SharedFile>> {
+        self.book.as_ref()
+    }
+
+    pub(crate) fn as_mut(&mut self) -> Option<&mut LoadedWorkbook<streaming::SharedFile>> {
+        self.revision = self.revision.wrapping_add(1);
+        self.book.as_mut()
+    }
+
+    pub(crate) fn take(&mut self) {
+        self.book = None;
+    }
+}
 pyo3::create_exception!(
     crabxl_openpyxl,
     LimitExceededError,

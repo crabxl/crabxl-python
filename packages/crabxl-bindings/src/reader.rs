@@ -29,7 +29,9 @@ impl NativeReader {
             false,
             self.rich_text,
         )?;
-        Ok(self.styles.get_or_init(|| Arc::new(Mutex::new(Some(book)))))
+        Ok(self
+            .styles
+            .get_or_init(|| Arc::new(Mutex::new(AdapterLoaded::new(book)))))
     }
     fn style_view(&self) -> Option<&SharedLoaded> {
         self.loaded.as_ref().or_else(|| self.styles.get())
@@ -217,7 +219,7 @@ impl NativeReader {
         })?;
         Ok(Self {
             reader: Arc::new(Mutex::new(reader)),
-            loaded: loaded.map(|book| Arc::new(Mutex::new(Some(book)))),
+            loaded: loaded.map(|book| Arc::new(Mutex::new(AdapterLoaded::new(book)))),
             styles: std::sync::OnceLock::new(),
             source,
             alive: Arc::new(std::sync::atomic::AtomicBool::new(true)),

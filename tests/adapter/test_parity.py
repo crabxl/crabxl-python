@@ -728,6 +728,50 @@ def test_loaded_numeric_edit_and_sparse_insertion(engine, tmp_path):
     workbook.close()
 
 
+def test_loaded_values_iteration_observes_row_moves_and_close(engine, tmp_path):
+    path = tmp_path / "rows.xlsx"
+    workbook = engine.Workbook()
+    for value in range(1, 6):
+        workbook.active.append([value])
+    workbook.save(path)
+    workbook.close()
+    workbook = engine.load_workbook(path)
+    sheet = workbook.active
+    rows = sheet.iter_rows(values_only=True)
+    assert next(rows) == (1,)
+    sheet.move_range("A3:A5", rows=-1)
+    assert next(rows) == (3,)
+    del sheet["A3"]
+    assert next(rows) == (None,)
+    assert list(rows) == [(5,), (None,)]
+    if engine is crabxl:
+        rows = sheet.iter_rows(max_row=3, values_only=True)
+        assert next(rows) == (1,)
+        workbook.close()
+        with pytest.raises(ValueError, match="Workbook is closed"):
+            next(rows)
+    else:
+        workbook.close()
+
+
+def test_loaded_values_iteration_can_continue_after_sheet_removal(engine, tmp_path):
+    path = tmp_path / "removed.xlsx"
+    book = engine.Workbook()
+    book.active.append(["first"])
+    book.active.append(["second"])
+    book.create_sheet()
+    book.save(path)
+    book.close()
+    book = engine.load_workbook(path)
+    sheet = book.active
+    rows = sheet.iter_rows(values_only=True)
+    assert next(rows) == ("first",)
+    book.remove(sheet)
+    sheet["A2"] = "detached"
+    assert list(rows) == [("detached",)]
+    book.close()
+
+
 @pytest.mark.parametrize("loaded", [False, True])
 def test_values_iteration_observes_edits_between_rows(engine, loaded, tmp_path):
     workbook = engine.Workbook()

@@ -1173,6 +1173,21 @@ class Worksheet:
             return iter(())
 
         def rows():
+            if (
+                values_only
+                and self._existing
+                and all(
+                    type(bound) is int for bound in (min_row, max_row, min_col, max_col)
+                )
+                and max_row <= 1048576
+                and max_col <= 16384
+            ):
+                batch = self._model()._adapter_value_rows(
+                    min_row - 1, max_row - 1, min_col - 1, max_col - 1, self.cell
+                )
+                if batch is not None:
+                    yield from batch
+                    return
             for row in range(min_row, max_row + 1):
                 if values_only:
                     values, formulas = self._model().row_values_only(

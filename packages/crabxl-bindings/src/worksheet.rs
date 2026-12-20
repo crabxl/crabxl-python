@@ -926,6 +926,34 @@ impl NativeSheet {
     ) -> PyResult<DecodedValues> {
         rows::values(self, py, row, first, last, create_missing)
     }
+    pub(crate) fn _adapter_value_rows(
+        &self,
+        start: u32,
+        end: u32,
+        first: u32,
+        last: u32,
+        cell: Py<PyAny>,
+    ) -> PyResult<Option<rows::AdapterValueRows>> {
+        let storage = lock(&self.storage)?;
+        let SheetStorage::Loaded { book, id } = &*storage else {
+            return Ok(None);
+        };
+        let start = CellAddress::new(start, first).map_err(failure)?;
+        let end = CellAddress::new(end, last).map_err(failure)?;
+        if start.row > end.row || start.column > end.column {
+            return Ok(None);
+        }
+        Ok(Some(rows::AdapterValueRows::new(
+            NativeSheet {
+                storage: Arc::clone(&self.storage),
+            },
+            Arc::clone(book),
+            *id,
+            start,
+            end,
+            cell,
+        )))
+    }
     pub(crate) fn set(
         &self,
         py: Python<'_>,
