@@ -21,14 +21,23 @@ use std::task::{Context, Poll, Waker};
 #[derive(Clone)]
 enum Source {
     Path(PathBuf),
-    Bytes(Arc<Vec<u8>>),
+    Bytes(SharedBytes),
+}
+
+#[derive(Clone)]
+struct SharedBytes(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for SharedBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
 }
 
 impl Source {
     fn open(&self, options: &OpenOptions) -> crabxl::Result<Reader> {
         match self {
             Self::Path(path) => Reader::open_with(path, options),
-            Self::Bytes(bytes) => Reader::from_reader(Cursor::new(bytes.as_ref().clone()), options),
+            Self::Bytes(bytes) => Reader::from_reader(Cursor::new(bytes.clone()), options),
         }
     }
 }
@@ -57,7 +66,7 @@ impl ApiReader {
         let options = open_options(limits, None, "reject", exact_numbers)?;
         let source = match (path, data) {
             (Some(path), _) => Source::Path(path),
-            (None, Some(data)) => Source::Bytes(Arc::new(data)),
+            (None, Some(data)) => Source::Bytes(SharedBytes(Arc::new(data))),
             _ => {
                 return Err(pyo3::exceptions::PyValueError::new_err(
                     "Give a path or bytes",

@@ -711,6 +711,19 @@ def test_reader_interleaves_independent_row_streams() -> None:
         assert next(rows).values == (30,)
 
 
+def test_reader_keeps_a_snapshot_of_mutable_input() -> None:
+    source = bytearray(sample().to_bytes())
+    with xl.Reader.open(source) as reader:
+        source.clear()
+        sheet = reader.worksheets[0]
+        first = sheet.iter_rows(columns="A:A", skip=1)
+        second = sheet.iter_rows(columns="B:B", skip=1)
+        assert next(first).values == ("North",)
+        assert next(second).values == (10,)
+        assert next(first).values == ("South",)
+        assert next(second).values == (20,)
+
+
 def test_writer_streams_and_aborts_on_error(tmp_path: os.PathLike[str]) -> None:
     path = os.path.join(tmp_path, "out.xlsx")
     bold = xl.Style(font=xl.Font(bold=True))
