@@ -5,14 +5,16 @@ use super::workbook::{conditional_format_from_python, open_options, validation_f
 use crabxl::read::{Reader, Row, RowOptions, Rows};
 use crabxl::write::{WriteOptions, Writer};
 use crabxl::{OpenOptions, Span, Value};
-use ouroboros::self_referencing;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
+use std::future::{Future, poll_fn};
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 #[derive(Clone)]
 enum Source {
@@ -133,7 +135,14 @@ impl ApiReader {
         let source = self.source.clone();
         let open = self.options.clone();
         let input = if std::thread::available_parallelism().is_ok_and(|count| count.get() == 1) {
-            StreamInput::Pending(source, open, sheet, options, batch)
+            StreamInput::Pull(PullRows::new(
+                source,
+                open,
+                sheet,
+                options,
+                batch,
+                Arc::clone(&cancel),
+            ))
         } else {
             let (sender, receiver) = sync_channel(2);
             let worker_cancel = Arc::clone(&cancel);
@@ -202,17 +211,60 @@ fn stream(
     }
 }
 
-#[self_referencing]
-struct OwnedRows {
-    reader: Reader,
-    #[borrows(mut reader)]
-    #[not_covariant]
-    rows: Rows<'this>,
+struct PullRows {
+    driver: Pin<Box<dyn Future<Output = crabxl::Result<()>> + Send>>,
+    ready: Receiver<Batch>,
+}
+
+impl PullRows {
+    fn new(
+        source: Source,
+        open: OpenOptions,
+        sheet: String,
+        options: RowOptions,
+        batch: usize,
+        cancel: Arc<AtomicBool>,
+    ) -> Self {
+        let (send, ready) = sync_channel(1);
+        // The pinned future owns the reader and keeps its borrowed stream across yields.
+        let driver = Box::pin(async move {
+            let mut reader = source.open(&open)?;
+            let mut rows = reader.rows(&sheet, &options)?;
+            let mut row = Row::new();
+            while let Some(batch) = read_batch(&mut rows, &mut row, batch, &cancel)? {
+                if send.try_send(batch).is_err() {
+                    break;
+                }
+                let mut yielded = false;
+                poll_fn(|cx| {
+                    if std::mem::replace(&mut yielded, true) {
+                        Poll::Ready(())
+                    } else {
+                        cx.waker().wake_by_ref();
+                        Poll::Pending
+                    }
+                })
+                .await;
+            }
+            Ok(())
+        });
+        Self { driver, ready }
+    }
+
+    fn receive(&mut self) -> crabxl::Result<Option<Batch>> {
+        match self
+            .driver
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Pending => Ok(self.ready.try_recv().ok()),
+            Poll::Ready(result) => result.map(|()| None),
+        }
+    }
 }
 
 enum StreamInput {
-    Pending(Source, OpenOptions, String, RowOptions, usize),
-    Pull(Box<OwnedRows>, Row, usize),
+    Pull(PullRows),
     Worker(Receiver<crabxl::Result<Batch>>),
 }
 
@@ -229,28 +281,17 @@ impl ApiRowStream {
             let Ok(mut guard) = self.input.lock() else {
                 return Ok(None);
             };
-            if matches!(*guard, Some(StreamInput::Pending(..)))
-                && let Some(StreamInput::Pending(source, open, sheet, options, batch)) =
-                    guard.take()
-            {
-                let rows = OwnedRowsTryBuilder {
-                    reader: source.open(&open)?,
-                    rows_builder: |reader: &mut Reader| reader.rows(&sheet, &options),
-                }
-                .try_build()?;
-                *guard = Some(StreamInput::Pull(Box::new(rows), Row::new(), batch));
-            }
-            match guard.as_mut() {
-                Some(StreamInput::Pull(rows, row, batch)) => {
-                    rows.with_rows_mut(|rows| read_batch(rows, row, *batch, &self.cancel))
-                }
+            let received = match guard.as_mut() {
+                Some(StreamInput::Pull(rows)) => rows.receive(),
                 Some(StreamInput::Worker(receiver)) => receiver.recv().ok().transpose(),
                 _ => Ok(None),
+            };
+            if !matches!(received, Ok(Some(_))) {
+                self.cancel.store(true, Ordering::Relaxed);
+                guard.take();
             }
+            received
         });
-        if !matches!(&received, Ok(Some(_))) {
-            self.close();
-        }
         received.map_err(|failure| raise(py, failure, Phase::Open))
     }
 
