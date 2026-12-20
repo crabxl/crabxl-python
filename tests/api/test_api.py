@@ -791,6 +791,14 @@ def test_writer_converts_each_cell_once() -> None:
     assert rows == [(1.5, dt.date(2026, 1, 2), "added", None)]
 
 
+def test_writer_rejects_dates_excel_cannot_store() -> None:
+    with xl.Writer.create(io.BytesIO()) as writer:
+        sheet = writer.worksheets.add("S")
+        with pytest.raises(xl.InvalidInputError, match="time zone"):
+            sheet.append([dt.datetime(2026, 1, 2, tzinfo=dt.UTC)])
+        sheet.append([dt.date(2026, 1, 2)])
+
+
 def test_writer_round_trips_worksheet_rules() -> None:
     validations = [
         dataclasses.replace(
