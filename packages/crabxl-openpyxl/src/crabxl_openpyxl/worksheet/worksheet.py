@@ -12,6 +12,9 @@ from crabxl_bindings._native import (
 from .._values import _ADDRESS, _address, _column, _encode, _letters, _range
 from ..cell.cell import Cell, MergedCell
 
+_NATIVE_CELL_VALUE = getattr(NativeSheet, "_adapter_cell_value", None)
+_NATIVE_MERGED_ROW = getattr(NativeSheet, "_adapter_merged_row", None)
+
 
 class Worksheet:
     """Sparse worksheet using the same public call conventions as openpyxl."""
@@ -957,14 +960,16 @@ class Worksheet:
             )
         return self._native
 
-    def _get(self, row, column):
+    def _get(self, row, column, scalar=False):
         self.parent._check_open()
+        native = self._native
+        if scalar and native is not None and _NATIVE_CELL_VALUE is not None:
+            return _NATIVE_CELL_VALUE(native, row - 1, column - 1)
         if self._existing:
             value = self.parent._editor.pending(self.title, row - 1, column - 1)
             if value is not None:
                 return value
         # The per-cell path: skip _model's second open check once loaded.
-        native = self._native
         if native is None:
             native = self._model()
         return native.get(row - 1, column - 1)
@@ -1190,6 +1195,7 @@ class Worksheet:
                     return
             batch_cells = (
                 not values_only
+                and _NATIVE_MERGED_ROW is not None
                 and type(self) is Worksheet
                 and all(
                     type(bound) is int for bound in (min_row, max_row, min_col, max_col)
@@ -1214,8 +1220,8 @@ class Worksheet:
                     and self._native is not None
                     and not self.parent._closed
                 ):
-                    merged = self._native._adapter_merged_row(
-                        row - 1, min_col - 1, max_col - 1
+                    merged = _NATIVE_MERGED_ROW(
+                        self._native, row - 1, min_col - 1, max_col - 1
                     )
                     cells = self._cells.row(self, row, min_col, merged)
                 else:

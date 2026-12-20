@@ -264,7 +264,14 @@ class Cell:
 
     @property
     def value(self):
-        tagged = self._tagged()
+        tagged = (
+            self._detached[:2]
+            if self._detached is not None
+            else self.parent._get(self.row, self.column, scalar=True)
+        )
+        if not isinstance(tagged, tuple):
+            self._formula = None
+            return tagged
         raw = tagged[1][1] if tagged[0] == "typed" else tagged
         # Imports stay inside the rare branches: plain values are read per cell.
         if raw[0] == "rich":

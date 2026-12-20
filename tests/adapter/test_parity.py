@@ -866,6 +866,68 @@ def test_values_iteration_retains_live_structured_formula_identity(tmp_path):
     verified.close()
 
 
+@pytest.mark.parametrize("older_binding", [False, True], ids=["fused", "fallback"])
+def test_editable_cell_value_projects_scalars_without_caching_live_values(
+    tmp_path, monkeypatch, older_binding
+):
+    from crabxl_bindings._native import NativeSheet
+    from crabxl_openpyxl.cell import cell as cell_module
+    from crabxl_openpyxl.worksheet import worksheet as worksheet_module
+
+    path = tmp_path / "editable-cell-values.xlsx"
+    source = openpyxl.Workbook()
+    source.active["A1"] = 1
+    source.active["B1"] = "=A1+1"
+    source.active["C1"] = openpyxl.worksheet.formula.ArrayFormula("C1:C2", "=B1")
+    source.active["D1"] = openpyxl.cell.rich_text.CellRichText(
+        "plain",
+        openpyxl.cell.rich_text.TextBlock(
+            openpyxl.cell.text.InlineFont(b=True), "bold"
+        ),
+    )
+    source.save(path)
+    source.close()
+
+    if older_binding:
+        monkeypatch.delattr(NativeSheet, "_adapter_merged_row")
+        for name in ("_NATIVE_CELL_VALUE", "_NATIVE_MERGED_ROW"):
+            monkeypatch.setattr(worksheet_module, name, None, raising=False)
+
+    book = crabxl.load_workbook(path, rich_text=True)
+    try:
+        sheet = book.active
+        sheet["A1"] = 10
+        retained = sheet["A1"]
+        assert sheet._native is None
+        assert retained.value == 10
+        assert sheet.max_column == 4
+
+        decoded = []
+        decode = cell_module._decode
+
+        def tracking_decode(tagged):
+            decoded.append(tagged[0])
+            return decode(tagged)
+
+        monkeypatch.setattr(cell_module, "_decode", tracking_decode)
+        scalar, formula, array, rich, missing = next(
+            sheet.iter_rows(max_row=1, max_col=5)
+        )
+        assert scalar is retained
+        assert (scalar.value, formula.value, missing.value) == (10, "=A1+1", None)
+        assert len(decoded) == (3 if older_binding else 0)
+        sheet["A1"] = 11
+        assert scalar.value == 11
+        array_view = array.value
+        array_view.text = "=A1"
+        assert array.value is array_view and array.value.text == "=A1"
+        rich_view = rich.value
+        rich_view.append("!")
+        assert rich.value is rich_view and str(rich.value) == "plainbold!"
+    finally:
+        book.close()
+
+
 def test_loaded_formula_data_only(engine, tmp_path):
     source = tmp_path / "formula.xlsx"
     workbook = openpyxl.Workbook()

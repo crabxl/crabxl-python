@@ -427,6 +427,34 @@ impl NativeSheet {
             )
         })
     }
+    fn _adapter_cell_value(&self, py: Python<'_>, row: u32, column: u32) -> PyResult<Py<PyAny>> {
+        let address = CellAddress::new(row, column).map_err(failure)?;
+        let project = |value: &CellValue| match encode_plain_read_cell(py, value)? {
+            Some((_, value)) => Ok(value),
+            None => encode(py, value)?.into_py_any(py),
+        };
+        let from_sheet = |sheet: &Worksheet| {
+            project(
+                sheet
+                    .get(address)
+                    .map_or(&CellValue::Empty, |cell| &cell.value),
+            )
+        };
+        let storage = lock(&self.storage)?;
+        match &*storage {
+            SheetStorage::Standalone(sheet) => from_sheet(sheet),
+            SheetStorage::Bank { book, id } => from_sheet(lock(book)?.sheet(*id).map_err(failure)?),
+            SheetStorage::Loaded { book, id } => {
+                let state = lock(book)?;
+                let book = state.as_ref().ok_or_else(closed)?;
+                if let Some(value) = book.pending_value(*id, address) {
+                    project(value)
+                } else {
+                    from_sheet(book.model().sheet(*id).map_err(failure)?)
+                }
+            }
+        }
+    }
     pub(crate) fn style_id(&self, row: u32, column: u32) -> PyResult<u32> {
         let address = CellAddress::new(row, column).map_err(failure)?;
         self.with(|sheet| Ok(sheet.style_at(address).get()))
