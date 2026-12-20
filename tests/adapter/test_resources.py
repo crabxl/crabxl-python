@@ -327,7 +327,15 @@ def test_loaded_bank_aggregate_failure_preserves_aliases_source_and_repeat_saves
     finally:
         metadata.close()
 
-    book = crabxl.load_workbook(source, max_memory_bytes=2 * MIB)
+    combined_budget = 3 * MIB // 2
+    second_only = crabxl.load_workbook(source, max_memory_bytes=combined_budget)
+    try:
+        second_only["Second"]["A1"] = "queued before loading"
+        assert second_only["Second"]["A2"].value == 1
+    finally:
+        second_only.close()
+
+    book = crabxl.load_workbook(source, max_memory_bytes=combined_budget)
     try:
         # Reading and preserving edits share a single seekable source descriptor.
         descriptors = Path("/proc/self/fd")

@@ -1232,7 +1232,7 @@ def test_python_bank_aggregate_limit_atomic_copy_and_freed_space():
     budget = 16 * 1024
     workbook = crabxl.Workbook(max_memory_bytes=budget)
     first = workbook.active
-    original = "x" * 4096
+    original = "x" * (budget // 2)
     first["A1"] = original
     second = workbook.create_sheet("B")
     second["A1"] = 2
