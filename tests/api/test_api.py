@@ -774,6 +774,23 @@ def test_writer_rows_that_fail_write_nothing() -> None:
     ]
 
 
+def test_writer_converts_each_cell_once() -> None:
+    row: list[object] = []
+
+    class Growing(Decimal):
+        def __str__(self) -> str:
+            row.append("added")
+            return super().__str__()
+
+    row.extend([Growing("1.5"), dt.date(2026, 1, 2)])
+    buffer = io.BytesIO()
+    with xl.Writer.create(buffer) as writer:
+        writer.worksheets.add("S").append(row)
+    with xl.Workbook.open(buffer.getvalue()) as book:
+        rows = list(book.worksheets["S"]["A1:D1"].values)
+    assert rows == [(1.5, dt.date(2026, 1, 2), "added", None)]
+
+
 def test_writer_round_trips_worksheet_rules() -> None:
     validations = [
         dataclasses.replace(

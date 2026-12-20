@@ -342,14 +342,30 @@ pub(crate) fn from_python(value: &Bound<'_, PyAny>) -> PyResult<crabxl::CellInpu
     ))
 }
 
+/// The cells a row converted through [`from_python`], by column. A row that
+/// is written again reuses them instead of running Python code again.
+#[derive(Default)]
+pub(crate) struct Converted {
+    cells: Vec<(usize, crabxl::CellInput)>,
+    next: usize,
+}
+
+impl Converted {
+    pub(crate) fn clear(&mut self) {
+        self.cells.clear();
+    }
+}
+
 /// Write the cells of a row straight into `cells`. A Python error goes to
 /// `failure`; the returned error then only stops the row.
 pub(crate) fn write_row(
     cells: &mut crabxl::write::RowWriter<'_, '_>,
     row: &Bound<'_, PyAny>,
     failure: &mut Option<PyErr>,
+    converted: &mut Converted,
 ) -> crabxl::Result<()> {
-    write_cells(cells, row).unwrap_or_else(|error| {
+    converted.next = 0;
+    write_cells(cells, row, converted).unwrap_or_else(|error| {
         *failure = Some(error);
         Err(crabxl::Error::new(
             crabxl::ErrorKind::InvalidData,
@@ -361,17 +377,18 @@ pub(crate) fn write_row(
 fn write_cells(
     cells: &mut crabxl::write::RowWriter<'_, '_>,
     row: &Bound<'_, PyAny>,
+    converted: &mut Converted,
 ) -> PyResult<crabxl::Result<()>> {
     if let Ok(tuple) = row.cast_exact::<PyTuple>() {
-        for value in tuple.iter() {
-            if let Err(error) = write_cell(cells, &value)? {
+        for (column, value) in tuple.iter().enumerate() {
+            if let Err(error) = write_cell(cells, column, &value, converted)? {
                 return Ok(Err(error));
             }
         }
         return Ok(Ok(()));
     }
-    for value in row.try_iter()? {
-        if let Err(error) = write_cell(cells, &value?)? {
+    for (column, value) in row.try_iter()?.enumerate() {
+        if let Err(error) = write_cell(cells, column, &value?, converted)? {
             return Ok(Err(error));
         }
     }
@@ -382,7 +399,9 @@ fn write_cells(
 /// values it would reject take it, for its errors.
 fn write_cell(
     cells: &mut crabxl::write::RowWriter<'_, '_>,
+    column: usize,
     value: &Bound<'_, PyAny>,
+    converted: &mut Converted,
 ) -> PyResult<crabxl::Result<()>> {
     if value.is_none() {
         return Ok(cells.blank());
@@ -406,7 +425,16 @@ fn write_cell(
             return Ok(cells.text(&text));
         }
     }
-    Ok(cells.input(from_python(value)?))
+    let input = match converted.cells.get(converted.next) {
+        Some((at, input)) if *at == column => input.clone(),
+        _ => {
+            let input = from_python(value)?;
+            converted.cells.push((column, input.clone()));
+            input
+        }
+    };
+    converted.next += 1;
+    Ok(cells.input(input))
 }
 
 /// The cells of one Python row.
