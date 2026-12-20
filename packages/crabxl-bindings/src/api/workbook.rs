@@ -1,9 +1,9 @@
 //! `crabxl_bindings._native.ApiWorkbook`: the engine behind `crabxl.Workbook`.
 
 use super::convert::{
-    Modes, Phase, color_from_python, color_to_python, error, from_python,
+    Converted, Modes, Phase, color_from_python, color_to_python, error, from_python,
     partial_style_from_python, partial_style_to_python, raise, row_from_python, style_from_python,
-    style_to_python, to_python,
+    style_to_python, to_python, write_row,
 };
 use super::{threaded_comments, views};
 use crabxl::features::{
@@ -512,8 +512,25 @@ impl ApiWorkbook {
         let mut handle = book
             .worksheet(sheet)
             .map_err(|e| raise(py, e, Phase::Edit))?;
+        let mut converted = Converted::default();
         for row in rows.try_iter()? {
-            let cells = row_from_python(&row?)?;
+            let row = row?;
+            if style.is_none()
+                && (row.is_exact_instance_of::<PyList>() || row.is_exact_instance_of::<PyTuple>())
+            {
+                let mut failure = None;
+                converted.clear();
+                let written = handle.append_row_with(|cells| {
+                    failure = None;
+                    write_row(cells, &row, &mut failure, &mut converted)
+                });
+                if let Some(failure) = failure {
+                    return Err(failure);
+                }
+                written.map_err(|e| raise(py, e, Phase::Edit))?;
+                continue;
+            }
+            let cells = row_from_python(&row)?;
             let width = cells.len() as u32;
             let index = handle
                 .append_row(cells)
