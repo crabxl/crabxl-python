@@ -140,3 +140,24 @@ def test_write_only_plain_rows_keep_spool_errors(tmp_path):
     )
     # The spool's own I/O error, not a later "Writer is aborted or failed".
     assert result.stdout.startswith("OSError Cannot spool worksheet row")
+
+
+def test_appended_rows_read_back_in_full_mode(tmp_path):
+    book = crabxl.Workbook()
+    sheet = book.active
+    sheet.append([1, "a", 2.5])
+    sheet.append((2, "b", None))
+    assert [[cell.value for cell in row] for row in sheet.iter_rows()] == [
+        [1, "a", 2.5],
+        [2, "b", None],
+    ]
+    path = tmp_path / "full.xlsx"
+    book.save(path)
+    loaded = crabxl.load_workbook(path)
+    loaded.active.append([3, "c", True])
+    assert list(loaded.active.values) == [(1, "a", 2.5), (2, "b", None), (3, "c", True)]
+    added = loaded.create_sheet("Added")
+    added.append(["x", None, "z"])
+    added.append([20])
+    assert added["C1"].value == "z"
+    assert list(added.values) == [("x", None, "z"), (20, None, None)]
